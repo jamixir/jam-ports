@@ -7,7 +7,7 @@
 #   PATCHES      files with changes that make it cheaper; only make PATCHED=1 uses them, and what it
 #                builds is another program, NAME-patched
 #   BUILD        the command that builds it there; $(TOOLS) tells a makefile to use our compiler, and
-#                $(CMAKE) is cmake for JAM
+#                $(CMAKE) is cmake for JAM. For Rust it is $(CARGO), with BINARY = $(RUST_OUT)/PROGRAM
 #   BINARY       the file that command makes
 #   ROOT, ARGS   the directory with the files it sees, and its arguments
 #   FLAGS        options for the compiler that suit this program: make tune finds them
@@ -52,6 +52,8 @@ endif
 PROGRAM := $(OUT)/$(NAME).corevm
 TOOLS    = CC="jam-cc $(FLAGS)" CXX="jam-c++ $(FLAGS)" AR=jam-ar RANLIB=jam-ranlib
 CMAKE    = cmake --toolchain $(TOP)sysroot/jam.cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="$(FLAGS)"
+CARGO    = $(TOP)bin/jam-cargo build --release --locked
+RUST_OUT = target/riscv64-jam-linux-musl/release
 STACK   ?= 1048576
 SECONDS ?= 20
 META     = --name "$(NAME)" --program-version "$(VERSION)" --license "$(LICENSE)" --author "$(AUTHOR)"

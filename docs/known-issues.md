@@ -52,6 +52,7 @@ Each run gets a separate directory under `build/tests/`. The optional SQLite and
 make -C ports/sqlite
 tests/sqlite.sh       # Python 3 with sqlite3
 tests/media.sh        # Python 3, ffmpeg and ffprobe
+tests/rust.sh         # bin/jam-cargo and ripgrep, compared with this machine
 tests/javascript.sh   # the engine, bin/jam-js and the engine's own tests
 ```
 

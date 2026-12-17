@@ -15,7 +15,7 @@ fi
 if [ "$#" = 0 ]; then set -- sqlite leveldb zork lua gameboy doom tyrian; fi
 for port; do
 	case "$port" in
-		sqlite|leveldb|gameboy|doom|tyrian|zork|lua|bitcoin|javascript) ;;
+		sqlite|leveldb|gameboy|doom|tyrian|zork|lua|bitcoin|javascript|ripgrep) ;;
 		*) echo "Unknown port: $port" >&2; exit 1 ;;
 	esac
 	make -s -C "ports/$port" all

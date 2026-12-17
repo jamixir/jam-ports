@@ -27,6 +27,7 @@ Read in this order: `port.mk` and `ports/lua/Makefile`, then `syscall.c`, `clock
 | Answer the system calls below libc, and not change each program | One place serves every program. musl needs a patch of 70 lines |
 | A virtual clock | All validators must see the same time |
 | Written files stay in memory | CoreVM's files are read-only |
+| Rust uses its standard library for Linux with musl | It asks libc for everything, and libc asks the drivers: nothing in it had to change |
 | `HEAP` is optional | A program may ask for much memory and use little of it, which costs nothing |
 | Threads take turns, below musl's own pthreads | The PVM runs one thing at a time |
 | Our own floating point and `memcpy` | The PVM has no floating point. The usual versions cost about three times more |

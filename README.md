@@ -2,7 +2,7 @@
 
 **Bring a program that already exists, change as little as possible, and run it on [JAM](https://graypaper.com).**
 
-jam-ports is a toolkit for C, C++ and JavaScript. It has a compiler, the C and C++ libraries, SDL2, and drivers that give a program what
+jam-ports is a toolkit for C, C++, Rust and JavaScript. It has a compiler, the languages' libraries, SDL2, and drivers that give a program what
 it expects to find in an operating system: files, a clock, threads, a screen, sound and a keyboard. It also runs the result on
 your machine, with no network, and says what it would cost on one.
 
@@ -19,7 +19,7 @@ test network, with 1 billion gas in each package, games run at [9% to 33% of it]
 | | |
 |---|---|
 | **Your machine** | macOS on Apple silicon. Linux x86-64 is not tested, and [needs a PVM library](#run-on-your-own-pvm) to run programs |
-| **Languages** | C and C++, and scripts in [JavaScript](docs/guide.md#javascript) and Lua. Rust programs already ran in an experiment; support for it is not in the kit yet |
+| **Languages** | C, C++ and [Rust](docs/guide.md#rust), and scripts in [JavaScript](docs/guide.md#javascript) and Lua |
 | **Programs** | For the terminal, or with SDL2 |
 | **Not possible** | Network connections, other processes, OpenGL, more than 11.8 MB of memory in use. A C++ `throw` ends the program |
 
@@ -90,12 +90,25 @@ bin/jam-js --network hello.js one two        # on the JAM network that bin/jam-n
 With `--network` the text comes from the work packages that the chain accepted, in a minute or two. `--with PATH` adds other files
 and directories that the script needs. [What a script can use](docs/guide.md#javascript).
 
+## Run a Rust program
+
+In the directory of a program, with its `Cargo.toml`, use `jam-cargo` in place of `cargo`:
+
+```sh
+/path/to/jam-ports/bin/jam-cargo run --release -- ARGS       # on the PVM of this machine
+/path/to/jam-ports/bin/jam-cargo test --release              # its own tests, on the PVM
+/path/to/jam-ports/bin/jam-cargo deploy --release -- ARGS    # on the JAM network that bin/jam-net up started
+```
+
+It is the Rust that you know, with the standard library and the packages of crates.io. [What works](docs/guide.md#rust).
+
 ## Examples
 
 | Command | What it is |
 |---|---|
 | `make -C ports/zork run` | Zork, a text adventure. Type `open mailbox`, then `read leaflet` |
 | `make -C ports/javascript run` | JavaScript, with the QuickJS-ng engine |
+| `make -C ports/ripgrep run` | ripgrep, in Rust, searches a directory with several threads |
 | `make -C ports/lua run` | The Lua interpreter, with a script |
 | `make -C ports/sqlite run` | SQLite makes a database and queries it |
 | `make -C ports/leveldb run` | LevelDB, in C++ and with CMake. It runs its own test and ends with `PASS` |

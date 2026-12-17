@@ -1,0 +1,75 @@
+#!/bin/bash
+# cargo, for the PVM: in the directory of any Rust program, and with cargo's own options.
+#
+#   jam-cargo run [OPTIONS] [-- ARGS...]      builds the program and runs it here, with what it costs
+#   jam-cargo profile [OPTIONS] [-- ARGS...]  the same, optimized, and says which functions the gas goes to
+#                                             or, after a crash, where it was
+#   jam-cargo build [OPTIONS]                 makes a .corevm file for each program, and says where
+#   jam-cargo test [OPTIONS]                  runs the program's own tests on the PVM
+#   jam-cargo deploy [OPTIONS] [-- ARGS...]   runs it on the network that bin/jam-net up started, and
+#                                             prints what the chain accepted
+#
+# JAM_ROOT=DIR gives the program a directory as its files. On a network it becomes public.
+# JAM_STACK=BYTES changes its stack, which has 1 MB, and JAM_HEAP=BYTES what it can allocate, 10 MB.
+# JAM_RUN has more options for jam-run.
+# Use --release: without it a program is many times slower and larger.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+triple=riscv64-jam-linux-musl
+fail() { echo "jam-cargo: $*" >&2; exit 1; }
+[ -x "$root/sysroot/bin/jam-link" ] || fail "run toolchain/setup.sh first"
+
+# With all its parts a program can have 11.8 MB: past this, an allocation fails with a message
+heap=JAM_HEAP=${JAM_HEAP:-10485760}
+
+# The program that cargo made, as a file for JAM next to it
+link() { "$root/sysroot/bin/jam-link" ${JAM_PROFILE:+-g} "$1" --name "$(basename "$1")" --stack "${JAM_STACK:-1048576}" -o "$1.corevm"; }
+
+# What cargo run and cargo test call with each program
+if [ "${1:-}" = --runner ]; then
+	program=$2; shift 2
+	link "$program"
+	# shellcheck disable=SC2086
+	exec "$root/sysroot/bin/jam-run" ${JAM_ROOT:+--root "$JAM_ROOT"} --env "$heap" ${JAM_PROFILE:+--profile} ${JAM_RUN:-} "$program.corevm" "$(basename "$program")" "$@"
+fi
+
+[ $# -gt 0 ] || { sed -n '2,15p' "$0" | cut -c3- >&2; exit 2; }
+command=$1; shift
+
+# Settings of this machine would reach the C code of some packages
+unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH PKG_CONFIG_PATH
+export PATH="$root/sysroot/bin:$PATH"
+export CC_riscv64_jam_linux_musl=jam-cc CXX_riscv64_jam_linux_musl=jam-c++
+export AR_riscv64_jam_linux_musl=jam-ar RANLIB_riscv64_jam_linux_musl=jam-ranlib
+export CARGO_TARGET_RISCV64_JAM_LINUX_MUSL_RUNNER="$root/bin/jam-cargo --runner"
+# Rust has no ready-made standard library for this target, and only builds one with options that are not stable
+export RUSTC_BOOTSTRAP=1
+for_jam=(--target "$root/toolchain/$triple.json" -Zjson-target-spec -Zbuild-std=std,panic_abort -Zbuild-std-features=)
+
+case "$command" in
+build | deploy)
+	options=() args=()
+	while [ $# -gt 0 ]; do
+		if [ "$1" = -- ]; then shift; args=("$@"); break; fi
+		options+=("$1"); shift
+	done
+	made=$(cargo build "${for_jam[@]}" --message-format=json-render-diagnostics ${options[@]+"${options[@]}"})
+	programs=$(printf '%s\n' "$made" | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')
+	[ -n "$programs" ] || fail "this package has no program, only a library"
+	while IFS= read -r program; do
+		link "$program"
+		echo "$program.corevm"
+	done <<<"$programs"
+	[ "$command" = deploy ] || exit 0
+	[ "$(printf '%s\n' "$programs" | wc -l)" -eq 1 ] || fail "choose one of the programs, with --bin NAME"
+	exec "$root/bin/jam-deploy" "$programs.corevm" ${JAM_ROOT:+--root "$JAM_ROOT"} --env "$heap" -- "$(basename "$programs")" ${args[@]+"${args[@]}"}
+	;;
+profile)
+	export JAM_PROFILE=1 CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
+	# jam-link cuts the new names of Rust in the wrong place
+	export RUSTFLAGS="${RUSTFLAGS:-} -Zunstable-options -Csymbol-mangling-version=legacy"
+	exec cargo run --release "${for_jam[@]}" "$@"
+	;;
+run | test | bench | check | clippy) exec cargo "$command" "${for_jam[@]}" "$@" ;;
+*) exec cargo "$command" "$@" ;;
+esac

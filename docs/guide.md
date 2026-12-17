@@ -97,6 +97,7 @@ from the repository root unless a step says to enter a port directory.
    | a Makefile | `make $(TOOLS)` |
    | CMake | `$(CMAKE) -B build && cmake --build build` |
    | `./configure` | `./configure --host=riscv64-linux-musl $(TOOLS) && make` |
+   | a `Cargo.toml` | `$(CARGO)`, with `BINARY = $(RUST_OUT)/PROGRAM` |
    | a few files and nothing else | `jam-cc -O2 -flto *.c -o program` |
 
 2. **Run it locally.** Enter the port directory with `cd ports/NAME` and run `make run`.
@@ -327,6 +328,7 @@ These 24-second runs are from before the last driver fixes, except the Game Boy'
 | Zork I | A text adventure, one package for each command. `save` works | yes, played live |
 | Lua | Any script, or a prompt to type in | yes, both |
 | SQLite | A database made, filled and queried in one package | yes |
+| ripgrep | Rust, with threads and its own C allocator, over a directory | yes |
 | JavaScript | Scripts with files, timers and their own modules, in one package and in several | yes |
 | LevelDB | C++, CMake, threads and files, with its own test | yes |
 
@@ -364,6 +366,32 @@ PVM. A longer script goes on in the next package, with all its state. Without me
 
 Of 92 test scripts of the engine, 91 do here the same as on a Mac. The other one opens processes. To repeat the basic checks,
 run `tests/javascript.sh`.
+
+### Rust
+
+`bin/jam-cargo` is cargo with another target. Every option is cargo's own:
+
+| Command | What it does |
+|---|---|
+| `jam-cargo run --release -- ARGS` | Builds the program, runs it here and says what it costs |
+| `jam-cargo profile -- ARGS` | Says which functions the gas goes to or, after a crash, where it was |
+| `jam-cargo test --release` | Runs the program's own tests on the PVM |
+| `jam-cargo build --release` | Makes a `.corevm` file for each program |
+| `jam-cargo deploy --release -- ARGS` | Runs it on the local network and prints its output |
+
+`JAM_ROOT=files jam-cargo run --release` gives the program a directory as its disk. `JAM_STACK` and `JAM_HEAP` change its memory, in bytes.
+
+| | |
+|---|---|
+| **Works** | The standard library: collections, files, time, threads, mutexes, channels. Packages with C code, if their build asks for nothing that is not here |
+| **Does not** | The network and other processes, which give a normal error. `catch_unwind`: a panic ends the program, after its message with the file and line |
+| **Without memory** | `memory allocation of N bytes failed`, and the program ends |
+
+Always use `--release`. A small program costs less than 1 million gas, a thousandth of a package. ripgrep takes 15 million to search a few
+files. Ten searches in 916 KB of source gave the same results as ripgrep on a Mac, with the same options.
+
+It was tested with Rust 1.97.1. The standard library is built from its source with options of cargo that are not stable, so a future
+version may need a change here. [`ports/ripgrep`](../ports/ripgrep/Makefile) is an example of a port, and `tests/rust.sh` repeats the checks.
 
 ### See what a program prints, without the monitor
 

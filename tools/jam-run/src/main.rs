@@ -130,7 +130,7 @@ fn main() -> Result<std::process::ExitCode> {
             profile.print_calls(&kernel.context.guest.blob, 20);
         }
     } else if ended.is_err() {
-        eprintln!("\nTo see where: link it with jam-link -g and run it with --profile (make profile does both)\n");
+        eprintln!("\nTo see where: link it with jam-link -g and run it with --profile (make profile and jam-cargo profile do both)\n");
     }
     ended.map(|(_, code)| std::process::ExitCode::from(code))
 }

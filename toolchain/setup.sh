@@ -129,8 +129,10 @@ step_wrappers() {
 	done
 	printf '%s\n' -fexceptions -fignore-exceptions >>"$sysroot/clang++.cfg"
 	cp "$tc/constructors.ld" "$sysroot/lib/"
-	wrapper jam-cc 'exec "$llvm/clang" --config="$here/clang.cfg" "$@"'
-	wrapper jam-c++ 'exec "$llvm/clang++" --config="$here/${JAM_CXX_CONFIG:-clang++.cfg}" "$@"'
+	# The machine is said again at the end: some builds, such as those of Rust's packages, choose another one
+	local machine='--target=riscv64-unknown-none-elf -march=rv64emac_zbb_xtheadcondmov -mabi=lp64e'
+	wrapper jam-cc "exec \"\$llvm/clang\" --config=\"\$here/clang.cfg\" \"\$@\" $machine"
+	wrapper jam-c++ "exec \"\$llvm/clang++\" --config=\"\$here/\${JAM_CXX_CONFIG:-clang++.cfg}\" \"\$@\" $machine"
 	for name in ar ranlib nm objdump; do wrapper "jam-$name" "exec \"\$llvm/llvm-$name\" \"\$@\""; done
 	wrapper sdl2-config 'for option; do case "$option" in
 	--cflags) printf "%s " "-I$here/include/SDL2" ;;
@@ -161,7 +163,7 @@ case "$mixer$flags" in 1*--libs*) printf "%s " -lSDL2_mixer ;; esac
 	cmake_package SDL2 "$SDL2_VERSION"
 	cmake_package SDL2_mixer "$SDL2_MIXER_VERSION"
 	# Some builds pass -lgcc and friends; there is nothing to link there.
-	for name in gcc gcc_s gcc_eh unwind; do
+	for name in gcc gcc_s gcc_eh unwind atomic; do
 		[ -f "$sysroot/lib/lib$name.a" ] || llvm-ar rc "$sysroot/lib/lib$name.a"
 	done
 }
