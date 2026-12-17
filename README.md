@@ -6,9 +6,13 @@ jam-ports is a toolkit for C and C++. It has a compiler, the C and C++ libraries
 it expects to find in an operating system: files, a clock, threads, a screen, sound and a keyboard. It also runs the result on
 your machine, with no network, and says what it would cost on one.
 
-![DOOM, played live on a JAM network](docs/img/doom-live.png)
+| Game Boy | Tyrian | DOOM |
+|:---:|:---:|:---:|
+| ![A cat floats away with a balloon, and a girl is left on the ground](docs/img/gameboy.gif) | ![A spaceship shoots at enemies over ice and rock](docs/img/tyrian.gif) | ![A monster attacks in a dark corridor](docs/img/doom.gif) |
+| An emulator, playing Tobu Tobu Girl | The shooter from 1995 | Its own demo, from 1993 |
 
-*DOOM on a JAM network of six nodes. Its source code was not changed to run here.*
+*Recorded by the kit with `make video`, from source code that was not changed to run here. The recordings are at normal speed. On a
+test network, with 1 billion gas in each package, games run at [9% to 33% of it](docs/guide.md#10-what-runs-today).*
 
 ## What works today
 
@@ -79,7 +83,22 @@ network  1 package(s) of 1,000,000,000 gas
 | `make -C ports/doom video` | DOOM. Its data comes in the [CoreVM 0.2.0 release](https://github.com/paritytech/polkajam-releases/releases/tag/v0.2.0): unpack it and add `JAM_TOOLS=/path/to/release` |
 | `make -C ports/bitcoin run` | A [Bitcoin node](ports/bitcoin/README.md) that validates historical blocks, offline |
 
+Zork, for example, goes like this:
+
+```
+West of House
+You are standing in an open field west of a white house, with a boarded front door.
+There is a small mailbox here.
+
+>open mailbox
+Opening the small mailbox reveals a leaflet.
+```
+
 All but Bitcoin are built from the original source, with no change.
+
+To watch Game Boy on [six local JAM validators](docs/guide.md#6-a-jam-network-on-your-machine),
+run `tests/network.sh --watch gameboy` with the network stopped. Open the [monitor](http://127.0.0.1:4173),
+select the VM and press **Ctrl+C** in the terminal when you finish. The [safety limits](docs/node-tests.md#resource-controls-and-recovery) still apply.
 
 ## Port your own program
 
@@ -112,6 +131,13 @@ the source is the directory of the `Makefile`.
 | `make deploy` | Runs it on a [local JAM network](docs/guide.md#6-a-jam-network-on-your-machine) |
 
 The [guide](docs/guide.md) goes step by step, with what to do when a program is too expensive or does not work.
+
+## On a JAM network
+
+![DOOM, played live in the CoreVM monitor](docs/img/doom-live.png)
+
+*DOOM, played live on a network of six Jamixir nodes. Keys go in, and pictures and sound come out, through a web page.*
+
 The file `build/NAME/NAME.corevm` runs on any JAM network with CoreVM:
 [how to deploy it](docs/guide.md#6-a-jam-network-on-your-machine).
 
@@ -161,3 +187,6 @@ programs that you build with it can have any licence, and `jam-run` can be used 
 Programs and libraries that are downloaded keep their own licences. Each `ports/*/*.patch` has the licence of the program it
 changes. The kit builds on [polkaports](https://github.com/paritytech/polkaports) (Apache-2.0): setup downloads its musl for CoreVM
 and its compiler settings, and `jam-run` uses its `polkakernel` crate. `malloc` is [picoalloc](https://github.com/koute/picoalloc).
+
+The pictures show Tobu Tobu Girl, by Tangram Games ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Tyrian, and the
+shareware episode of DOOM. They belong to their owners.
