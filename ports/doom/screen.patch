@@ -1,0 +1,70 @@
+diff --git a/doomgeneric/doomgeneric_sdl.c b/doomgeneric/doomgeneric_sdl.c
+index fd4236a..96f3b0b 100644
+--- a/doomgeneric/doomgeneric_sdl.c
++++ b/doomgeneric/doomgeneric_sdl.c
+@@ -9,6 +9,10 @@
+ 
+ #include <stdbool.h>
+ #include <SDL.h>
++#ifdef __jam__
++#include <jam.h>
++#include "i_video.h"
++#endif
+ 
+ SDL_Window* window = NULL;
+ SDL_Renderer* renderer = NULL;
+@@ -152,6 +156,14 @@ void DG_Init(){
+ 
+ void DG_DrawFrame()
+ {
++#ifdef __jam__
++  // The game's screen is like that of JAM: 8 bits per pixel and 256 colors
++  jam_video_show(&(struct jam_picture){ I_VideoBuffer, SCREENWIDTH, SCREENWIDTH, SCREENHEIGHT, JAM_INDEXED8, I_Colors });
++  jam_video_wait();
++  jam_video_keep();
++  handleKeyInput();
++  return;
++#endif
+   SDL_UpdateTexture(texture, NULL, DG_ScreenBuffer, DOOMGENERIC_RESX*sizeof(uint32_t));
+ 
+   SDL_RenderClear(renderer);
+diff --git a/doomgeneric/i_video.c b/doomgeneric/i_video.c
+index 84bebde..0465353 100644
+--- a/doomgeneric/i_video.c
++++ b/doomgeneric/i_video.c
+@@ -85,7 +85,9 @@ struct color colors[256];
+ #else  // CMAP256
+ 
+ static struct color colors[256];
+-
++#ifdef __jam__
++const uint32_t *const I_Colors = (const uint32_t *)colors;
++#endif
+ 
+ #endif  // CMAP256
+ 
+@@ -338,6 +340,9 @@ void I_FinishUpdate (void)
+     line_out = (unsigned char *) DG_ScreenBuffer;
+ 
+     y = SCREENHEIGHT;
++#ifdef __jam__
++    y = 0; // DG_DrawFrame shows I_VideoBuffer as it is
++#endif
+ 
+     while (y--)
+     {
+diff --git a/doomgeneric/i_video.h b/doomgeneric/i_video.h
+index c8565f4..170c476 100644
+--- a/doomgeneric/i_video.h
++++ b/doomgeneric/i_video.h
+@@ -155,6 +155,10 @@ extern int vanilla_keyboard_mapping;
+ extern boolean screensaver_mode;
+ extern int usegamma;
+ extern byte *I_VideoBuffer;
++#ifdef __jam__
++#include <stdint.h>
++extern const uint32_t *const I_Colors;
++#endif
+ 
+ extern int screen_width;
+ extern int screen_height;

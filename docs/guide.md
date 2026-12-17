@@ -1,0 +1,344 @@
+# Running a C or C++ program on JAM
+
+For games (DOOM, Tyrian, a Game Boy) and for programs of the terminal (Zork, Lua, SQLite).
+All the examples here are built **without changing their source code**.
+
+## 1. What happens, in one picture
+
+```
+ on your computer                               on the JAM network
+ ────────────────                               ──────────────────
+ program.c                                      every 6 seconds (a "slot"):
+    │ jam-cc   (compiles it for RISC-V)
+    ▼                                           ┌─ work package ────────────────────┐
+ program.elf                                    │ 1. brings the memory in, as the   │
+    │ jam-link (translates it for the PVM)      │    last package left it           │
+    ▼                                           │ 2. runs the program until the gas │
+ program.corevm ──── jam-net deploy ──────────▶ │    is over                        │
+                                                │ 3. sends out the memory that      │
+                                                │    changed, pictures, sound, text │
+                                                └───────────────┬───────────────────┘
+                                                                ▼
+                                                  the monitor, a web page, shows it
+```
+
+The program knows nothing of this. For it there is one long run: it freezes at the end of a package and
+wakes up in the next one, exactly where it stopped.
+
+## 2. The words
+
+| Word | What it is |
+|---|---|
+| **PVM** | The virtual processor of JAM. Nodes run nothing but its code. |
+| **Gas** | Fuel: each instruction burns a little. A package has a tank of a fixed size: 1 billion on the test network, 5 billion in the Gray Paper (G_R). |
+| **CoreVM** | A JAM service that plays the part of a minimal operating system: it loads the program, keeps its memory between packages, and takes the pictures, sound and text. It is what runs DOOM. |
+| **System call** | How a program asks the system for something: open a file, read the clock, start a thread. |
+| **Driver** | Here, the code that answers those requests inside JAM. The drivers are in `drivers/`. |
+| **SDL2** | The library that most games in C use for picture, sound and keyboard. |
+
+## 3. Will my program work?
+
+| If it uses | Then |
+|---|---|
+| C, files, the terminal | Yes |
+| C++ | Yes, but a `throw` ends the program, even inside a `try` |
+| SDL2, or SDL2_mixer with WAV, Ogg, MP3 or FLAC | Yes. MIDI music is silent: it is why DOOM has effects and no music |
+| Threads | Yes. They take turns, see [limits](#11-limits) |
+| More than 11.8 MB of memory | No |
+| Sockets, other processes, OpenGL, libraries loaded while it runs | No |
+
+Sockets will never work. Every validator has to repeat the run and get the same result, so a program cannot
+talk to the outside while it runs.
+
+## 4. What DOOM needed, and who does it now
+
+The first port of DOOM was made by hand: about 700 lines, for DOOM alone. Each of those adaptations is now a
+driver that serves any program.
+
+| Problem | Why | Solved by |
+|---|---|---|
+| Clock | JAM has no "now": all validators must see the same time | A virtual clock in `clock.c` advances on reads, sleeps and screen refreshes |
+| Picture | There is no graphics card. What goes out is images of 256 colors | `video.c` and SDL2: they convert from any format |
+| Sound | There is no sound card | `audio.c`, SDL2 and SDL2_mixer |
+| Keyboard | There is none | `keys.c`: keys typed in the monitor, or written in a file `keys.txt` |
+| Text input | The same | `console.c`: each message from the monitor is a line. Waiting for one costs no gas |
+| Files | CoreVM only reads them | `files.c`: writes, renames and deletes in memory |
+| Threads | The PVM does one thing at a time | `threads.c`: one runs until it has to wait, then the next |
+| `float`, `double` | The PVM has no floating point | `float.c`: the common operations cost a third of what they did |
+| `memcpy` and family | Gas is charged by block of instructions | `memory.c` |
+
+## 5. Step by step
+
+Follow the [local setup instructions](../README.md#install) first. Run the following commands
+from the repository root unless a step says to enter a port directory.
+
+1. **Write `ports/NAME/Makefile`.** This one is the Game Boy, without the tuning and the download of the game:
+   ```make
+   NAME    = gameboy
+   VERSION = 1.0
+   LICENSE = MIT
+   AUTHOR  = Mahyar Koshkouei
+   GIT     = https://github.com/deltabeard/Peanut-GB.git
+   REV     = d0bcca771c83a2638c93a9ae61f3d51f226dc905
+   BUILD   = make -C examples/sdl2 $(TOOLS) OPT="-O2 -flto"
+   BINARY  = examples/sdl2/peanut-sdl
+   ROOT    = data
+   ARGS    = tobu.gb
+
+   include ../../port.mk
+   ```
+   `BUILD` is the command that builds **the program's own way**; only the compiler is another.
+   `ROOT` is the directory that the program sees as its disk.
+
+   | The program has | BUILD |
+   |---|---|
+   | a Makefile | `make $(TOOLS)` |
+   | CMake | `$(CMAKE) -B build && cmake --build build` |
+   | `./configure` | `./configure --host=riscv64-linux-musl $(TOOLS) && make` |
+   | a few files and nothing else | `jam-cc -O2 -flto *.c -o program` |
+
+2. **Run it locally.** Enter the port directory with `cd ports/NAME` and run `make run`.
+   The local PVM predicts the network cost. `make video` also records an MP4.
+   To run from the root, use `make -C ports/NAME run`. The network steps below are optional.
+3. **Make it cheaper**, if it needs that (section 7).
+4. **To deploy on your own machine**, first set up the [network](#6-a-jam-network-on-your-machine).
+   Run `bin/jam-net up` and `bin/jam-net status`. Wait for finalized slots on all six validators.
+   From the repository root run `make -C ports/NAME deploy`. Note the service ID.
+5. **Observe one deployment at a time.** Open [the monitor](http://127.0.0.1:4173) with RPC `ws://127.0.0.1:19800`.
+   Use `bin/jam-net stats` for packages and `bin/jam-net resources` for process RSS and disk space.
+   Shut the network down with `bin/jam-net down` when finished. This discards the run’s temporary
+   databases. [Node tests](node-tests.md) explains the automatic limits and the logs that remain.
+
+### Playing live
+
+1. The first page of the monitor shows an *Input key*. Copy it and run `bin/jam-net key KEY`, **before**
+   `make deploy`.
+2. In the monitor, choose the VM and press *Maximize*. Click on the picture to turn the sound on.
+3. In the tab *Console*, connect to `http://127.0.0.1:18800` and type:
+   - to a program of the terminal, a line;
+   - to a game, keys: `Up:2 Left_Ctrl Return` holds ↑ for 2 seconds, then presses Ctrl, then Enter.
+
+   The answer comes after a few slots.
+
+The same without a network: `make -C ports/zork run` and type, or `make run JAM_RUN='-t "Up:2 Return"'`.
+
+## 6. A JAM network on your machine
+
+This is optional: `jam-run` is enough to port a program. There are two ways to see it on a network.
+
+### Any network
+
+A `.corevm` file does not depend on this kit. Deploy it on any JAM network with the tools of the
+[CoreVM 0.2.0 release](https://github.com/paritytech/polkajam-releases/releases/tag/v0.2.0):
+
+```sh
+jamt --rpc ws://HOST:PORT vm new --corevm corevm.jam --root FILES_DIRECTORY PROGRAM.corevm ARGS...
+corevm-builder --rpc ws://HOST:PORT        # makes the work packages
+corevm-monitor                             # the web page that shows the program
+```
+
+### Six Jamixir nodes
+
+`bin/jam-net` starts six validators, a builder and the monitor. Say where its three parts are in a file `config.env`, in the
+root of the repository:
+
+```sh
+JAMIXIR_RELEASE=/path/to/jamixir     # a "tiny" node release: https://github.com/jamixir/jamixir-releases
+JAMBOREE=/path/to/jamboree           # starts the nodes: https://github.com/jamixir/jamboree
+JAM_TOOLS=/path/to/release           # the CoreVM 0.2.0 release above, unpacked
+```
+
+The public Jamixir releases are for Linux x86-64, and this script was only tested on macOS, with a node built from source.
+
+**Use it only on a network you trust.** The nodes accept requests without a password, on ports 19800 to 19805, and not only from
+this machine: anyone on the same Wi-Fi could deploy programs on them. On another network, block these ports with a firewall.
+
+```sh
+bin/jam-net up                # starts it and waits for the first finalized block
+bin/jam-net status            # checks finality on all six nodes
+make -C ports/zork deploy     # the monitor is at http://127.0.0.1:4173
+bin/jam-net resources         # memory and disk in use
+bin/jam-net down
+```
+
+**It stops by itself at 4 GiB of memory, 2 GiB of disk or 15 minutes**, so that it cannot exhaust the machine. Stopping
+removes the databases of that run. Logs stay in `build/net-runs/`. [Node tests](node-tests.md) has the measurements and
+how to change these limits.
+
+## 7. When it is too expensive
+
+`make run` ends with something like this:
+
+```
+8,063,121 gas per frame
+network  16 package(s) of 1,000,000,000 gas: 45 frames each, 25% of real time
+```
+
+A game at 30 frames per second needs 180 frames in each package to go at its real speed. Go up one level at a
+time, and stop when it is good enough:
+
+| Level | What to do | What it gave, as a share of real time |
+|---|---|---|
+| 0 | Nothing, only build it | |
+| 1 | `make tune` tries options of the compiler. Copy the line with most frames to `FLAGS` | Game Boy 28% → 33% |
+| 2 | `AUDIO=12000` or `VIDEO=160x100@15`: less sound, less picture | Tyrian with its patch 24% → 33%, only from the sound |
+| 3 | `make profile` shows the most expensive function. Change that one, in a file for `PATCHES` | DOOM 9% → 25%, Tyrian 15% → 24% |
+
+Use `make tune` for programs built with `-flto` that show pictures. It requires package limits.
+The blank line in `tuning.txt` measures the compiler default. A failed trial points to its log and makes
+the sweep return a failure. A changed patch or revision gets a fresh source directory automatically.
+
+For DOOM and Tyrian, level 3 is the same short patch. Both draw in 256 colors and convert to 32 bits, and our
+driver converted it back. The patch gives us the original picture. `make PATCHED=1 run` uses it.
+
+## 8. When it does not work
+
+1. `make profile` also says where a program crashed, with the functions that led there.
+2. `make run JAM_RUN=--no-limits` removes package limits. Without video or package boundaries,
+   `--seconds` has no timeline to measure. For a finite test, use `JAM_RUN="--no-limits --gas 2e9"`.
+3. Check the last message from `jam-run`. A guest exit returns its status. A requested time or gas stop
+   can succeed before the guest reaches its own exit.
+
+| What you see | Why, and what to do |
+|---|---|
+| `doesn't … resolve to any basic block` | Arithmetic with the address of a function. Build without `-flto`, as SQLite does |
+| `the program trapped` | `abort()`, a failed `assert`, a null pointer or code that should never run |
+| `every thread waits for another one` | A deadlock |
+| `exception: TYPE, what()` | A C++ `throw` |
+| `uses … MB of memory` | More than the limit of section 11 |
+| `Refine failed: Invalid extrinsic 0`, on the network | The same: too much memory |
+| A change to compile-time options has no effect | The kit relinks when the recipe changes. Some upstream Makefiles also require a clean rebuild of their object files |
+
+## 9. Run on your own PVM
+
+`jam-run` does not contain a PVM. When it starts, it loads a library with the C interface of
+[JIP-9](https://github.com/polkadot-fellows/JIPs/pull/31). By default that is the Jamixir PVM, which setup installs.
+To use another one, say where it is:
+
+| Where your PVM is | JAM_PVM |
+|---|---|
+| A file on this machine | `/whole/path/to/libmy_pvm.dylib` (`.so` on Linux) |
+| A GitHub release | `https://github.com/OWNER/REPO/releases/download/TAG/FILE` |
+| A file in a GitHub repository | `https://github.com/OWNER/REPO/blob/BRANCH/FILE` |
+
+At an address, the file can be the library or a `.tar.gz` with one library for this system inside.
+**A library runs with all your permissions. Use only those you trust.**
+
+```sh
+export JAM_PVM=https://github.com/OWNER/REPO/releases/download/TAG/FILE
+sysroot/bin/jam-run --check-pvm     # does it implement JIP-9?
+make -C ports/zork run              # everything in this shell now uses it: run, video, profile, tune, the tests
+tests/run.sh                        # the best test of a PVM: same output as native programs
+unset JAM_PVM                       # back to the Jamixir PVM
+```
+
+For a single run: `make -C ports/zork run JAM_PVM=...` or `jam-run --pvm ... program.corevm`. Give whole paths to
+`make`, because it runs inside the port's directory. The report of each run has a line `pvm` with the one it used.
+
+If you set `JAM_PVM` before `toolchain/setup.sh`, setup does not download the Jamixir PVM. This is also how to run
+programs on a system that has no Jamixir library yet.
+
+### When it is not JIP-9
+
+Before each run on a PVM that you chose, `jam-run` checks it and refuses one that fails. The check looks for the 18
+functions of the interface, then runs a small program that has to stop in each of the five ways: out of gas, page
+fault, host call, halt and panic. It also compares gas, registers, memory and page access on the way.
+
+| Message | Meaning |
+|---|---|
+| `there is no PVM library at …` | Wrong path |
+| `… is a web page` | The address is of a page, not of the file |
+| `… cannot be loaded on this machine` | Not a library, or one for another system or processor |
+| `… does not implement JIP-9: it does not export …` | These functions are missing |
+| `… does not implement JIP-9:` and anything else | The functions exist, but one of them does something else: the message says which |
+| `warning: this PVM charges … gas` | It works, but counts gas in another way than a Jamixir node. The program runs; the speeds predicted for the network are wrong |
+
+The check is short. It does not try every instruction, nor what the two functions for standard programs do, because
+`jam-run` does not call them.
+
+### To make a library
+
+Export the functions of `pvm.h`, which is at the end of the JIP, from a shared library. In Rust that is `crate-type = ["cdylib"]` and
+`#[no_mangle] pub extern "C"`; in C, `cc -shared -fPIC`. A static library (`.a`) does not work.
+
+### Good to know
+
+- An address is downloaded once. `jam-run --check-pvm` downloads it again, for one like `releases/latest/download/…`.
+- This is only for `jam-run`. After `make deploy` the program runs on the PVM of the nodes.
+- `make profile` needs a PVM that charges each block of instructions when it enters it, as the Gray Paper says since
+  version 0.8. With another one its report is not reliable.
+
+## 10. What runs today
+
+### Local compiler comparison
+
+Each sweep tried the default and twelve linker settings. The table shows separate confirmation runs
+with the reviewed drivers, 24 seconds of video and a modeled one-billion-gas package. Higher is better.
+The runner averages complete middle packages when there are at least three. These are local predictions.
+
+| Build | Default frames per package | Selected frames per package | Selected setting |
+|---|---:|---:|---|
+| Game Boy | 49.5 | 60.0 | Partial unrolling, thresholds 3000 and 600 |
+| DOOM | 14.5 | 16.3 | Runtime loop unrolling |
+| DOOM, `PATCHED=1` | 33.5 | 45.7 | Runtime loop unrolling |
+| Tyrian | 28.9 | 29.3 | Partial unrolling, both thresholds 300 |
+| Tyrian, `PATCHED=1 AUDIO=12000` | 60.8 | 61.4 | Inlining threshold 500 |
+
+Reproduce the sweeps from the repository root. For a single comparison, replace `tune` with
+`run FLAGS=` for the baseline and `run` for the selected flags.
+
+```sh
+make -C ports/gameboy SECONDS=24 tune
+make -C ports/doom SECONDS=24 tune
+make -C ports/doom SECONDS=24 PATCHED=1 tune
+make -C ports/tyrian SECONDS=24 tune
+make -C ports/tyrian SECONDS=24 PATCHED=1 AUDIO=12000 tune
+```
+
+### Monitored network tests
+
+`tests/network.sh` checks seven programs with six live Jamixir nodes. The
+[results](node-tests.md) distinguish guest output, builder outcomes and agreement on a new finalized block.
+The separate [Bitcoin node](../ports/bitcoin/README.md) exercises Mako’s chain and database code in the guest.
+
+### Speed of the games, and what was seen on the network
+
+These 24-second runs are from before the last driver fixes, except the Game Boy's. Speeds are estimates from the model fitted to
+288 network packages. The last column records what was seen on a network of six nodes.
+
+| Game | Gas per frame | Speed, 1 billion per package | Speed, 5 billion | Seen on the network |
+|---|---|---|---|---|
+| Game Boy (Tobu Tobu Girl) | 12.5 M | 33% | 163% | yes |
+| Tyrian | 20.0 M | 15% | 79% | yes |
+| Tyrian, `PATCHED=1 AUDIO=12000` | 6.7 M | 33% | 99% | yes |
+| DOOM | 30.9 M | 9% | 65% | yes |
+| DOOM, `PATCHED=1` | 8.1 M | 25% | 81% | yes, played live |
+
+| Program | What it shows | Seen on the network |
+|---|---|---|
+| Zork I | A text adventure, one package for each command. `save` works | yes, played live |
+| Lua | Any script, or a prompt to type in | yes, both |
+| SQLite | A database made, filled and queried in one package | yes |
+| LevelDB | C++, CMake, threads and files, with its own test | yes |
+
+LevelDB is also how the drivers were tried. Of its 30 test programs, unchanged, 27 pass whole on this machine
+(five of them only with `--no-limits`, because they need more than 11.8 MB). The other three have tests that need another
+process, spin waiting for a thread, or wait for a time to pass.
+
+## 11. Limits
+
+- **Memory: 11.8 MB in use at most.** 3030 pages of 4 KB worked on the network, 3072 did not.
+- **Threads take turns.** A thread that spins until another one does something, without any call, never lets
+  it run. Clock reads advance virtual time. Repeated reads eventually yield, and when all threads wait the scheduler advances to the next wakeup.
+- **Files that a program writes** live in its memory and go with it.
+- **Every run is the same**: the date, the time and the "random" numbers too.
+- **`long double` is a `double`**, as on a Mac.
+
+See [review results and remaining limitations](known-issues.md) for the regression checks and compatibility details.
+
+## 12. What is missing
+
+- The keyboard straight from the monitor's picture: today it only sends text.
+- Files that stay after the program ends.
+- MIDI music.
+- The `unlikely` hint from C, which would make rare branches cheaper.

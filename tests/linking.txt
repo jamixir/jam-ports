@@ -1,0 +1,5 @@
+first constructor
+second constructor
+null: 1 1 1, not null: 0
+1 2.500 after a long double
+destructor

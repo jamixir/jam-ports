@@ -1,0 +1,6 @@
+9.0 0.1 Down
+9.3 0.1 Down
+9.6 0.1 Down
+9.9 0.1 Down
+10.2 0.1 Down
+10.6 0.1 Return

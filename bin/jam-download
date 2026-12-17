@@ -1,0 +1,12 @@
+#!/bin/bash
+# Keep the last complete file until a replacement has passed its checksum.
+set -euo pipefail
+url=$1 sum=$2 file=$3
+check() { printf '%s  %s\n' "$sum" "$1" | shasum -a 256 -c -; }
+if [ -f "$file" ] && check "$file" >/dev/null 2>&1; then exit 0; fi
+mkdir -p "$(dirname "$file")"
+tmp=$(mktemp "$file.part.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+curl -fsSL --proto '=https,file' --proto-redir '=https' --retry 3 -o "$tmp" "$url"
+check "$tmp" || { echo "Checksum failed for $url ($file)" >&2; exit 1; }
+mv "$tmp" "$file"

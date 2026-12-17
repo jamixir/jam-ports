@@ -1,0 +1,15 @@
+terminal 1, character device 1
+size 0, 80x25
+settings 0, by lines 1
+name? world
+hello world
+two numbers? 3 4
+3 + 4 = 7
+something within a second? select 0 0
+poll without waiting 0
+poll until it comes first line
+1
+a line of 11: first line
+second
+a line of 7: second
+end of the input

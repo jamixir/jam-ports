@@ -1,0 +1,13 @@
+
+-Wl,-mllvm,-unroll-threshold=3000
+-Wl,-mllvm,-unroll-runtime
+-Wl,-mllvm,-unroll-allow-partial,-mllvm,-unroll-threshold=300,-mllvm,-unroll-partial-threshold=300
+-Wl,-mllvm,-unroll-allow-partial,-mllvm,-unroll-threshold=1000,-mllvm,-unroll-partial-threshold=1000
+-Wl,-mllvm,-unroll-allow-partial,-mllvm,-unroll-threshold=3000,-mllvm,-unroll-partial-threshold=600
+-Wl,-mllvm,-unroll-allow-partial,-mllvm,-unroll-runtime,-mllvm,-unroll-threshold=300,-mllvm,-unroll-partial-threshold=300
+-Wl,-mllvm,-unroll-allow-partial,-mllvm,-unroll-runtime,-mllvm,-unroll-threshold=600,-mllvm,-unroll-partial-threshold=600
+-Wl,-mllvm,-unroll-allow-partial,-mllvm,-unroll-runtime,-mllvm,-unroll-threshold=3000,-mllvm,-unroll-partial-threshold=600
+-Wl,-mllvm,-inline-threshold=500
+-Wl,-mllvm,-inline-threshold=1000,-mllvm,-unroll-threshold=3000
+-Wl,-mllvm,-phi-node-folding-threshold=8,-mllvm,-two-entry-phi-node-folding-threshold=16
+-Wl,-mllvm,-phi-node-folding-threshold=8,-mllvm,-two-entry-phi-node-folding-threshold=16,-mllvm,-unroll-threshold=3000

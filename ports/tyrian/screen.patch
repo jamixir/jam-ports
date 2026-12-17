@@ -1,0 +1,41 @@
+diff --git a/src/video.c b/src/video.c
+index 27086ad..68d658b 100644
+--- a/src/video.c
++++ b/src/video.c
+@@ -26,6 +26,10 @@
+ #include <stdbool.h>
+ #include <stdlib.h>
+ #include <string.h>
++#ifdef __jam__
++#include "palette.h"
++#include <jam.h>
++#endif
+ 
+ const char *const scaling_mode_names[ScalingMode_MAX] = {
+ 	"Center",
+@@ -380,6 +384,12 @@ void scale_and_render_screen(SDL_Surface *src_surface)
+ {
+ 	assert(src_surface->format->BitsPerPixel == 8);
+ 
++#ifdef __jam__
++	// The game's screen is like that of JAM: 8 bits per pixel and 256 colors
++	jam_video_show(&(struct jam_picture){ src_surface->pixels, src_surface->pitch, src_surface->w, src_surface->h, JAM_INDEXED8, rgb_palette });
++	return;
++#endif
++
+ 	// Do software scaling
+ 	assert(scaler_function != NULL);
+ 	scaler_function(src_surface, main_window_texture);
+@@ -401,6 +411,12 @@ void scale_and_render_screen(SDL_Surface *src_surface)
+ /** Presents what scale_and_render_screen() copied to the renderer. */
+ void present_screen(void)
+ {
++#ifdef __jam__
++	jam_video_wait();
++	jam_video_keep();
++	return;
++#endif
++
+ 	SDL_RenderPresent(main_window_renderer);
+ 
+ 	// Save output rect to be used by mouse functions

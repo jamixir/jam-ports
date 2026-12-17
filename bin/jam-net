@@ -1,0 +1,72 @@
+#!/bin/bash
+# A JAM network on this machine: six Jamixir nodes, a CoreVM builder and the web monitor.
+#   jam-net up                              start it and wait for the first finalized block
+#   jam-net deploy FILE.corevm [-r DIR] [-- ARGS...]   run a program on it
+#   jam-net stats [SERVICE [LINES]]         what the last work packages did
+#   jam-net key HEX                         programs deployed from now on take what is typed in the
+#                                           monitor whose first page shows this input key
+#   jam-net resources                       local RSS by process tree and disk usage, without RPC
+#   jam-net status | down
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$root/config.env" ] && . "$root/config.env"
+jamixir="${JAMIXIR_RELEASE:-}"
+jamboree="${JAMBOREE:-}"
+tools="${JAM_TOOLS:-}"
+export JAMIXIR_RELEASE="$jamixir" JAMBOREE="$jamboree" JAM_TOOLS="$tools"
+run="$root/build/net-runs/current"
+rpc=127.0.0.1:19800
+
+deploy() {
+	local program="$1"; shift
+	local options=() args=()
+	while [ $# -gt 0 ]; do
+		if [ "$1" = -- ]; then shift; args=("$@"); break; fi
+		options+=("$1"); shift
+	done
+	"$root/bin/jam-watch" check
+	[ -f "$run/key" ] && options+=(--input-key "$(cat "$run/key")")
+	"$root/bin/jam-watch" submit "$tools/jamt" --rpc "ws://$rpc" vm new --corevm "$tools/corevm.jam" ${options[@]+"${options[@]}"} \
+		"$program" ${args[@]+"${args[@]}"}
+}
+
+# The monitor shows its key in its first page, and signs with it what is typed there.
+key() {
+	"$root/bin/jam-watch" check
+	echo "${1:?the input key that the monitor shows}" >"$run/key"
+}
+
+# One line per work package
+stats() {
+	LC_ALL=C sed $'s/\x1b\\[[0-9;]*m//g' "$run/builder.log" | tr -d '\000-\010\013-\037\177' | awk -v only="${1:-}" '
+		match($0, /\[ *[0-9]+(\/[0-9]+ *)?\]/) { service = substr($0, RSTART + 1) + 0 }
+		only != "" && service != only { next }
+		/initial program run/ { package[service] = 0 }
+		/Exported .* page/ {
+			sub(/.*Exported /, "")
+			exported[service] = sprintf("%5d pages  %5d output segments", $1 + $5, $8)
+		}
+		/Suspended with outcome/ {
+			sub(/.*outcome /, "")
+			printf "service %d  package %4d  %s  %s\n", service, ++package[service], exported[service], $0
+		}
+		/Refine failed/ { sub(/.*Refine/, "refine"); printf "service %d  %s\n", service, $0 }' | tail -"${2:-20}"
+}
+
+need() {
+	if [ ! -e "$2" ]; then echo "Set $1 in config.env: ${2:-it is empty}${2:+ is not there}. See docs/guide.md, section 6" >&2; exit 1; fi
+}
+
+case "${1:-}" in
+up) need JAMIXIR_RELEASE "$jamixir"; need JAMBOREE "$jamboree" ;;
+esac
+case "${1:-}" in
+up | deploy) need JAM_TOOLS "$tools" ;;
+esac
+
+case "${1:-}" in
+up | down | status | resources) exec "$root/bin/jam-watch" "$1" ;;
+deploy | stats | key) "$@" ;;
+*) sed -n '2,9p' "$0" | cut -c3- ;;
+esac

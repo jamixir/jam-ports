@@ -1,0 +1,30 @@
+#!/bin/bash
+# Called by jamboree for the local test release. Keep all changes local to this VM.
+set -eu
+export ERL_FLAGS="${JAM_ERL_FLAGS:-+S 2:2 +SDcpu 1 +SDio 2 +A 2}"
+exec "$JAMIXIR_RELEASE/bin/jamixir" eval '
+limit = System.fetch_env!("JAM_CACHE_ENTRIES") |> String.to_integer()
+opts = Application.fetch_env!(:jamixir, Jamixir)
+Application.put_env(:jamixir, Jamixir, Keyword.put(opts, :kv_cache_max_entries, limit), persistent: true)
+Application.put_env(:jamixir, :pvm_program_cache_bytes, 64 * 1024 * 1024, persistent: true)
+Application.put_env(:memoize, Memoize.CacheStrategy.Eviction,
+  [max_threshold: 32 * 1024 * 1024, min_threshold: 16 * 1024 * 1024], persistent: true)
+out = "vm-#{System.pid()}.csv"
+File.write!(out, "unix_s,beam_bytes,binary_bytes,ets_bytes,kv_entries,kv_limit,shard_bytes,bundle_bytes\n")
+spawn(fn ->
+  Stream.interval(5000) |> Enum.each(fn _ ->
+    if :ets.whereis(:kv_cache) != :undefined do
+      mem = :erlang.memory()
+      # Sum logical bytes, distinct from physical memory or compressed disk usage.
+      {s,b} = :ets.foldl(fn
+        {<<"S",_::binary>>, _, v}, {s,b} -> {s + :erlang.external_size(v), b}
+        {<<"B",_::binary>>, _, v}, {s,b} -> {s, b + :erlang.external_size(v)}
+        _, acc -> acc
+      end, {0,0}, :kv_cache)
+      row = [System.system_time(:second), mem[:total], mem[:binary], mem[:ets],
+             :ets.info(:kv_cache, :size), Jamixir.config()[:kv_cache_max_entries], s, b]
+      File.write!(out, Enum.join(row, ",") <> "\n", [:append])
+    end
+  end)
+end)
+Jamixir.main(System.argv())' "$@"

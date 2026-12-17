@@ -1,0 +1,163 @@
+# jam-ports
+
+**Bring a program that already exists, change as little as possible, and run it on [JAM](https://graypaper.com).**
+
+jam-ports is a toolkit for C and C++. It has a compiler, the C and C++ libraries, SDL2, and drivers that give a program what
+it expects to find in an operating system: files, a clock, threads, a screen, sound and a keyboard. It also runs the result on
+your machine, with no network, and says what it would cost on one.
+
+![DOOM, played live on a JAM network](docs/img/doom-live.png)
+
+*DOOM on a JAM network of six nodes. Its source code was not changed to run here.*
+
+## What works today
+
+| | |
+|---|---|
+| **Your machine** | macOS on Apple silicon. Linux x86-64 is not tested, and [needs a PVM library](#run-on-your-own-pvm) to run programs |
+| **Languages** | C and C++. Rust programs already ran in an experiment; support for it is not in the kit yet |
+| **Programs** | For the terminal, or with SDL2 |
+| **Not possible** | Network connections, other processes, OpenGL, more than 11.8 MB of memory in use. A C++ `throw` ends the program |
+
+The project is young: expect changes. [Will my program work?](docs/guide.md#3-will-my-program-work) has the details.
+
+## Install
+
+You need about 3 GB of disk, and:
+
+- the command-line developer tools: `xcode-select --install`
+- [Rust, with rustup](https://rustup.rs), and its source: `rustup component add rust-src`
+- CMake: `brew install cmake`
+- optional: `brew install ffmpeg` to record videos, and Python 3 for some tests
+
+```sh
+git clone https://github.com/jamixir/jam-ports.git    # to a path without spaces
+cd jam-ports
+toolchain/setup.sh
+```
+
+Setup downloads and builds everything inside this directory, in about 12 minutes, half of them to download 1.6 GB. Nothing is installed in the system. If it stops,
+run it again: it goes on from where it was. Run it again after a `git pull` too.
+
+## Run your first program
+
+```sh
+export PATH="$PWD/sysroot/bin:$PATH"
+
+cat >hello.c <<'END'
+#include <stdio.h>
+int main(int argc, char **argv) {
+	printf("Hello from the PVM, %s\n", argc > 1 ? argv[1] : "world");
+}
+END
+
+jam-cc -O2 hello.c -o hello.elf          # compile it
+jam-link hello.elf -o hello.corevm       # make it a program for JAM
+jam-run hello.corevm hello JAM           # run it here. The first argument is the program's own name
+```
+
+```
+Hello from the PVM, JAM
+
+--- exited with code 0
+gas      15,024 in 0.0 s on this machine
+network  1 package(s) of 1,000,000,000 gas
+```
+
+`jam-c++` does the same for C++. `jam-run --help` shows how to give a program files, keys and environment variables.
+
+## Examples
+
+| Command | What it is |
+|---|---|
+| `make -C ports/zork run` | Zork, a text adventure. Type `open mailbox`, then `read leaflet` |
+| `make -C ports/lua run` | The Lua interpreter, with a script |
+| `make -C ports/sqlite run` | SQLite makes a database and queries it |
+| `make -C ports/leveldb run` | LevelDB, in C++ and with CMake. It runs its own test and ends with `PASS` |
+| `make -C ports/gameboy video` | A Game Boy emulator. Makes `build/gameboy/video.mp4` |
+| `make -C ports/tyrian video` | Tyrian, a shooter from 1995 |
+| `make -C ports/doom video` | DOOM. Its data comes in the [CoreVM 0.2.0 release](https://github.com/paritytech/polkajam-releases/releases/tag/v0.2.0): unpack it and add `JAM_TOOLS=/path/to/release` |
+| `make -C ports/bitcoin run` | A [Bitcoin node](ports/bitcoin/README.md) that validates historical blocks, offline |
+
+All but Bitcoin are built from the original source, with no change.
+
+## Port your own program
+
+A port is a `Makefile` that says where the source is and how it is built. It can live in your own repository:
+
+```make
+NAME    = lua
+VERSION = 5.4.9
+LICENSE = MIT
+AUTHOR  = Lua.org, PUC-Rio
+GIT     = https://github.com/lua/lua
+REV     = 312b9efaa1061c2c4cad08554dbc1351c3270eef
+BUILD   = make $(TOOLS) AR="jam-ar rc" CFLAGS="-O2 -flto" MYLDFLAGS= MYLIBS= lua
+BINARY  = lua
+ROOT    = files
+ARGS    = demo.lua
+
+include /path/to/jam-ports/port.mk
+```
+
+`BUILD` is the program's own build command, with another compiler. `ROOT` is the directory it sees as its disk. Without `GIT`,
+the source is the directory of the `Makefile`.
+
+| Command | What it does |
+|---|---|
+| `make run` | Runs it and shows gas, memory and how fast it would be on a network |
+| `make video` | The same, and records picture and sound |
+| `make profile` | Shows which functions spend the gas or, after a crash, where it was |
+| `make tune` | Tries compiler options and shows which one gives more frames |
+| `make deploy` | Runs it on a [local JAM network](docs/guide.md#6-a-jam-network-on-your-machine) |
+
+The [guide](docs/guide.md) goes step by step, with what to do when a program is too expensive or does not work.
+The file `build/NAME/NAME.corevm` runs on any JAM network with CoreVM:
+[how to deploy it](docs/guide.md#6-a-jam-network-on-your-machine).
+
+## Run on your own PVM
+
+`jam-run` uses the PVM of a Jamixir node, which comes as a [binary library](https://github.com/jamixir/jamixir-releases/releases/tag/jamixir-pvm-0.1.0).
+If your team has a PVM with the C interface of [JIP-9](https://github.com/polkadot-fellows/JIPs/pull/31), use it instead.
+There is nothing to rebuild:
+
+```sh
+export JAM_PVM=/path/to/libmy_pvm.dylib     # or https://github.com/OWNER/REPO/releases/download/TAG/FILE
+jam-run --check-pvm                         # says if it implements JIP-9 and, if not, what is wrong
+make -C ports/zork run
+tests/run.sh                                # compares what programs print on your PVM and on your machine
+```
+
+[More about this](docs/guide.md#9-run-on-your-own-pvm).
+
+## Read more
+
+- [Guide](docs/guide.md): port a program, make it cheaper, find problems, deploy it
+- [How it works, and why](docs/design.md): for who wants to change the kit
+- [Known issues and limits](docs/known-issues.md)
+- [Node tests](docs/node-tests.md): the ports on six nodes, with measurements
+- [Course](docs/course.md): the whole subject from zero, for people who come from Java, Ruby or Python
+
+## Help and contributions
+
+Open an [issue](https://github.com/jamixir/jam-ports/issues). For a program that does not work, send its `Makefile` and the
+output of `make profile`. Before a pull request, run `tests/run.sh` and read [how to change the kit](docs/design.md#to-change-it).
+
+## Security
+
+- `jam-run` gives a program only the files of its `--root` directory, read-only, and writes only in its `--out` directory. Still, try
+  programs of people you do not trust on a machine without secrets: no audit finds everything.
+- A port's `Makefile` runs commands on your machine, and a library in `JAM_PVM` has all your permissions. Use only those you trust.
+- A program's text goes to your terminal as it is, with its control codes.
+- `bin/jam-net` is for a [trusted network](docs/guide.md#6-a-jam-network-on-your-machine) only.
+
+To report a vulnerability, use [a private report](https://github.com/jamixir/jam-ports/security/advisories/new), not a public issue.
+
+## Licences
+
+The kit is under the [GNU Affero General Public License, version 3](LICENSE), with [two additional permissions](LICENSE-EXCEPTIONS.md):
+programs that you build with it can have any licence, and `jam-run` can be used with a PVM that is not open source.
+
+Programs and libraries that are downloaded keep their own licences. Each `ports/*/*.patch` has the licence of the program it
+changes. The kit builds on [polkaports](https://github.com/paritytech/polkaports) (Apache-2.0): setup downloads its musl for CoreVM
+and its compiler settings, and `jam-run` uses its `polkakernel` crate. `malloc` is [picoalloc](https://github.com/koute/picoalloc).

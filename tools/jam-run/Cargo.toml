@@ -1,0 +1,13 @@
+[package]
+name = "jam-run"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Runs a CoreVM guest on this machine: same PVM and gas as a Jamixir node, no network"
+
+[dependencies]
+polkavm-common = { version = "0.38", features = ["std"] }
+polkakernel = "0.1"
+clap = { version = "4.5", features = ["derive"] }
+anyhow = "1"
+libloading = "0.8"

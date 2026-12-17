@@ -1,0 +1,15 @@
+/toolchain/downloads/
+/toolchain/llvm/
+/toolchain/polkaports/
+/toolchain/picoalloc/
+/toolchain/sdl2/
+/toolchain/sdl2_mixer/
+/toolchain/cxx/
+/sysroot/
+/build/
+/ports/*/data/
+target/
+.DS_Store
+/config.env
+/.vscode/
+/toolchain/*.part.*/

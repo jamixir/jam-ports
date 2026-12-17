@@ -1,0 +1,13 @@
+[package]
+name = "jam-link"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Turns a guest ELF file into a program that CoreVM can run"
+
+[dependencies]
+polkavm-linker = "0.38"
+jam-program-blob-common = "0.2"
+object = { version = "0.36", default-features = false, features = ["read", "std", "elf"] }
+clap = { version = "4.5", features = ["derive"] }
+anyhow = "1"

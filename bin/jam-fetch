@@ -1,0 +1,25 @@
+#!/bin/bash
+# Prepare a fresh tree. Only a successful fetch, extraction and patch can produce a build input.
+set -euo pipefail
+dest=$1 cache=$2 git_url=$3 rev=$4 url=$5 sum=$6
+shift 6
+mkdir -p "$(dirname "$dest")"
+stage=$(mktemp -d "$dest.part.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+if [ -n "$git_url" ]; then
+    [[ $rev =~ ^[0-9a-f]{40}$ ]] || echo "warning: REV = $rev is not a full commit, so the source can change" >&2
+    git init --quiet "$stage"
+    # A previous checkout can supply the objects for an exact, pinned commit.
+    if [ -d "$cache/.git" ] && [[ $rev =~ ^[0-9a-f]{40}$ ]] && git -C "$cache" cat-file -e "$rev^{commit}" 2>/dev/null; then
+        git_url=$cache
+    fi
+    git -C "$stage" fetch --quiet --depth 1 "$git_url" "$rev"
+    git -C "$stage" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+    if [ "$#" -gt 0 ]; then git -C "$stage" apply "$@"; fi
+else
+    "$(dirname "$0")/jam-download" "$url" "$sum" "$cache/.archive"
+    tar -xzf "$cache/.archive" -C "$stage" --strip-components 1
+    for patch in "$@"; do patch -d "$stage" -p1 <"$patch"; done
+fi
+touch "$stage/.ready"
+mv "$stage" "$dest"
