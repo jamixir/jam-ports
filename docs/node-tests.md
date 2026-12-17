@@ -12,6 +12,7 @@ first. Start with a stopped network and run from the repository root.
 python3 -B tests/watch.py             # offline resource and finality tests
 tests/network-limits.sh              # deliberate RAM and disk trips on fresh sessions
 tests/network.sh sqlite leveldb       # one supervised session
+tests/network.sh --watch gameboy      # keep one VM visible after the checks pass
 tests/network.sh                      # seven programs, one after the other
 tests/bitcoin.sh                      # local Bitcoin validation, including a console submission
 tests/network.sh bitcoin              # Bitcoin inside a live JAM service
@@ -20,8 +21,19 @@ tests/network.sh bitcoin              # Bitcoin inside a live JAM service
 The suite runs the standard ports. Lua uses its interactive prompt. Each continuous video workload
 ends its session so two video guests never run together. Use `bin/jam-net resources` in a second
 terminal for the latest sample. The test stops on deployment failure, a guest trap, missing output,
-failed finality or a resource trip. The monitor runs at http://127.0.0.1:4173. Use the manual
-[launch procedure](guide.md#6-a-jam-network-on-your-machine) for a longer look at guest output.
+failed finality or a resource trip.
+
+### Watch one port
+
+`tests/network.sh gameboy` stops after three productive video packages and a successful finality check.
+Use `tests/network.sh --watch gameboy` to keep watching after those checks. Open the
+[monitor](http://127.0.0.1:4173), choose the printed service and VM under *VMs*, click *Apply* and
+click the picture for sound. Press **Ctrl+C** in the launching terminal to stop the session and clean up its databases.
+
+`--watch` takes one port. The [supervisor limits](#resource-controls-and-recovery) still apply, including
+the default 15 minutes from startup. For a longer session, use `JAM_NET_DURATION=30m tests/network.sh --watch gameboy`.
+The RAM and disk thresholds stay in effect. For keyboard controls, use the [manual input setup](guide.md#playing-live)
+to register the monitor key before deployment.
 
 ### What the checks prove
 

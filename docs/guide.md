@@ -153,6 +153,12 @@ The public Jamixir releases are for Linux x86-64, and this script was only teste
 **Use it only on a network you trust.** The nodes accept requests without a password, on ports 19800 to 19805, and not only from
 this machine: anyone on the same Wi-Fi could deploy programs on them. On another network, block these ports with a firewall.
 
+For a quick demo, start with the network stopped and run `tests/network.sh --watch gameboy`.
+Open the [monitor](http://127.0.0.1:4173), choose the printed service and VM under *VMs* and click *Apply*.
+Press **Ctrl+C** in the terminal to shut down. The same command works with `doom` or `tyrian`.
+
+For manual deployment and [signed keyboard input](#playing-live), manage the session yourself.
+
 ```sh
 bin/jam-net up                # starts it and waits for the first finalized block
 bin/jam-net status            # checks finality on all six nodes

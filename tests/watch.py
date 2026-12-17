@@ -1,12 +1,17 @@
-"""Offline tests for resource checks and finalized history comparisons. No nodes required."""
+"""Offline tests for resource checks, finalized history and watch sessions. No nodes required."""
+import os
 from pathlib import Path
 import runpy
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import finality
 
-watch = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin/jam-watch'))
+ROOT = Path(__file__).resolve().parents[1]
+watch = runpy.run_path(str(ROOT / 'bin/jam-watch'))
 
 
 class Monitor(unittest.TestCase):
@@ -53,6 +58,67 @@ class Monitor(unittest.TestCase):
         with patch.object(finality, 'header', return_value=tips[-1]):
             with self.assertRaisesRegex(ValueError, 'Non-decreasing'):
                 finality.common(tips, 50)
+
+
+class ViewingSession(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / 'tests').mkdir()
+        (self.root / 'bin').mkdir()
+        shutil.copy(ROOT / 'tests/network.sh', self.root / 'tests')
+        (self.root / 'tests/finality.py').write_text('print("verified")\n')
+        self.command('make', 'echo "Service id: 1"; echo "VM ID: 0"')
+        self.command('jam-net', """
+            case "$1" in
+                up) mkdir -p build/net-runs/current ;;
+                stats) for n in 1 2 3; do echo "service 1 package $n 65 pages 300 output segments OutOfGas"; done ;;
+                down) echo shutdown; echo 'requested, done' > build/net-runs/current/stopped ;;
+            esac
+        """)
+        # With three packages already available, only the viewing loop should sleep.
+        self.command('sleep', """
+            echo viewing
+            case "$EVENT" in
+                interrupt) kill -INT "$PPID" ;;
+                limit) echo 'RAM limit, stopped' > build/net-runs/current/stopped ;;
+                *) exit 99 ;;
+            esac
+        """)
+
+    def command(self, name, body):
+        path = self.root / 'bin' / name
+        path.write_text('#!/bin/sh\n' + body + '\n')
+        path.chmod(0o755)
+
+    def session(self, *args, event=''):
+        env = dict(os.environ, PATH=f"{self.root}/bin:{os.environ['PATH']}", EVENT=event)
+        return subprocess.run(['tests/network.sh', *args], cwd=self.root, env=env, text=True,
+                              capture_output=True, timeout=5)
+
+    def test_batch_stops_automatically(self):
+        result = self.session('gameboy')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('viewing', result.stdout)
+        self.assertEqual(result.stdout.count('shutdown'), 1)
+
+    def test_interrupt_after_verification(self):
+        result = self.session('--watch', 'gameboy', event='interrupt')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(result.stdout.index('verified'), result.stdout.index('viewing'))
+        self.assertEqual(result.stdout.count('shutdown'), 1)
+
+    def test_supervisor_limit_ends_watch(self):
+        result = self.session('--watch', 'gameboy', event='limit')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('RAM limit', result.stdout)
+        self.assertNotIn('shutdown', result.stdout)
+
+    def test_watch_needs_one_port(self):
+        for ports in [(), ('gameboy', 'doom')]:
+            self.assertEqual(self.session('--watch', *ports).returncode, 2)
+        self.assertFalse((self.root / 'build').exists())
 
 
 if __name__ == '__main__':

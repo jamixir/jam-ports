@@ -700,6 +700,7 @@ corevm-monitor
 
 ### 9.5 Run the ports on six validators
 ```sh
+tests/network.sh --watch gameboy
 tests/network.sh sqlite leveldb
 tests/network.sh zork lua
 tests/network.sh gameboy doom tyrian
@@ -707,8 +708,9 @@ tests/network.sh bitcoin
 ```
 - Choose one line from the repository root with the lab stopped. Without arguments, `tests/network.sh` runs
   the seven original ports. Request Bitcoin explicitly. Watch `bin/jam-net resources` in another terminal.
-- The script starts the lab, deploys each guest, checks its progress and finality, then stops the lab.
-  Each continuous video workload ends its session.
+- For a demo, use the first command. Select the printed service and VM in the monitor. After verification,
+  the game keeps running until **Ctrl+C** or a supervisor limit. The default time limit is 15 minutes from startup.
+- The other commands stop automatically after the checks. Each continuous video workload ends its session.
 - Look for `Halt` in batch jobs, `WaitingForInput` in consoles and three `OutOfGas` slices with multiple output
   segments in games. The script checks log events and service agreement. Read text and pictures in the monitor.
 
