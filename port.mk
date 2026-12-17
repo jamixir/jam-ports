@@ -13,6 +13,7 @@
 #   FLAGS        options for the compiler that suit this program: make tune finds them
 #   VIDEO        WIDTHxHEIGHT@FPS of the picture sent out, to change what its window suggests
 #   AUDIO        highest sound rate, if 24000 Hz is too expensive
+#   HEAP         bytes that malloc can give: then it fails, before CoreVM ends a program that uses too much
 #
 #   make          builds build/NAME/NAME.corevm
 #   make run      runs it here, without a network, and says what it costs
@@ -54,7 +55,7 @@ CMAKE    = cmake --toolchain $(TOP)sysroot/jam.cmake -DCMAKE_BUILD_TYPE=Release 
 STACK   ?= 1048576
 SECONDS ?= 20
 META     = --name "$(NAME)" --program-version "$(VERSION)" --license "$(LICENSE)" --author "$(AUTHOR)"
-WITH     = $(if $(ROOT),--root $(ROOT)) $(if $(VIDEO),--env JAM_VIDEO=$(VIDEO)) $(if $(AUDIO),--env JAM_AUDIO=$(AUDIO))
+WITH     = $(if $(ROOT),--root $(ROOT)) $(if $(VIDEO),--env JAM_VIDEO=$(VIDEO)) $(if $(AUDIO),--env JAM_AUDIO=$(AUDIO)) $(if $(HEAP),--env JAM_HEAP=$(HEAP))
 RUN      = $(BIN)/jam-run $(WITH) --seconds $(SECONDS) $(JAM_RUN)
 
 all: $(PROGRAM)
@@ -66,7 +67,7 @@ $(OUT)/$(NAME).elf: FORCE Makefile $(TOP)port.mk $(LOCAL) $(FETCHED) $(wildcard 
 	@set -e; printf '%s\n' "$$JAM_BUILD_INPUTS" >$@.inputs.new; \
 	if [ -f $@ ] && [ -z "$(filter-out FORCE,$?)" ] && cmp -s $@.inputs.new $@.inputs; then exit 0; fi; \
 	(cd $(SRC) && rm -f $(BINARY) && \
-		unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH MAKEFLAGS MAKEOVERRIDES MFLAGS AUDIO VIDEO FLAGS OUT JAM_BUILD_INPUTS && \
+		unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH MAKEFLAGS MAKEOVERRIDES MFLAGS AUDIO VIDEO HEAP FLAGS OUT JAM_BUILD_INPUTS && \
 		export PATH="$(BIN):$$PATH" && $(BUILD)); \
 	cp $(SRC)/$(BINARY) $@; mv $@.inputs.new $@.inputs
 

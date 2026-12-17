@@ -118,44 +118,98 @@ static long wait_input(uint64_t ns) {
 	return has_input(false);
 }
 
-// Only the console makes a program wait
-static long poll_files(struct pollfd *files, size_t count, const struct timespec *limit) {
+// What poll says about a file that is open, if it is not the console. The others never make a program wait
+static int events(long fd) {
+	struct jam_pipe *in, *out;
+	int flags;
+	return jam_pipe_ends(fd, &in, &out, &flags) && (in || out) ? jam_pipe_events(in, out) : POLLIN | POLLOUT;
+}
+
+static bool is_pipe(long fd) {
+	struct jam_pipe *in, *out;
+	int flags;
+	return jam_pipe_ends(fd, &in, &out, &flags) && (in || out);
+}
+
+static long look(struct pollfd *files, size_t count) {
 	long ready = 0;
-	uint64_t ns = UINT64_MAX;
-	if (limit && jam_duration(limit, &ns)) return -EINVAL;
-	bool console = false;
 	for (size_t i = 0; i < count; i++) {
 		files[i].revents = 0;
-		if (files[i].fd == 0 && files[i].events & POLLIN) console = true;
-		else if (files[i].fd > 2 && !jam_file_open(files[i].fd)) files[i].revents = POLLNVAL;
-		else if (files[i].fd >= 0) files[i].revents = files[i].events & (POLLIN | POLLOUT);
+		if (files[i].fd < 0) continue;
+		if (!files[i].fd && files[i].events & POLLIN) {
+			int available = has_input(false);
+			if (available < 0) return available;
+			files[i].revents = available ? POLLIN : 0;
+		}
+		if (files[i].fd <= 2) files[i].revents |= files[i].events & (files[i].fd ? POLLIN | POLLOUT : POLLOUT);
+		else if (!jam_file_open(files[i].fd)) files[i].revents = POLLNVAL;
+		else files[i].revents = events(files[i].fd) & (files[i].events | POLLHUP | POLLERR);
 		ready += files[i].revents != 0;
 	}
-	if (!console) return ready ? ready : jam_sleep(ns);
-	long input = wait_input(ready ? 0 : ns);
-	if (input < 0) return input;
-	if (input) for (size_t i = 0; i < count; i++)
-		if (!files[i].fd && (files[i].events & POLLIN)) files[i].revents = POLLIN, ready++;
 	return ready;
 }
 
+// Only the console and the pipes make a program wait
+static long wait_files(struct pollfd *files, size_t count, uint64_t ns) {
+	bool console = false, pipes = false;
+	for (size_t i = 0; i < count; i++) {
+		if (!files[i].fd && files[i].events & POLLIN) console = true;
+		else if (is_pipe(files[i].fd)) pipes = true;
+	}
+	for (;;) {
+		long ready = look(files, count);
+		if (ready || !ns) return ready;
+		if (!pipes) {
+			long input = console ? wait_input(ns) : jam_sleep(ns);
+			if (input < 0) return input;
+			return look(files, count);
+		}
+		// A message may come while the other threads work, and nobody says so
+		if (console && ns == UINT64_MAX && jam_thread_is_last()) {
+			int input = has_input(true);
+			if (input < 0) return input;
+			continue;
+		}
+		uint64_t start = jam_clock_now(), part = console && !jam_thread_is_last() && ns > SECOND / 60 ? SECOND / 60 : ns;
+		long error = jam_pipes_wait(part);
+		if (error) return error;
+		uint64_t passed = jam_clock_now() - start;
+		if (ns != UINT64_MAX) ns = passed < ns ? ns - passed : 0;
+	}
+}
+
+static long poll_files(struct pollfd *files, size_t count, const struct timespec *limit) {
+	uint64_t ns = UINT64_MAX;
+	if (limit && jam_duration(limit, &ns)) return -EINVAL;
+	return wait_files(files, count, ns);
+}
+
 static long select_files(int count, fd_set *in, fd_set *out, fd_set *except, const struct timespec *limit) {
-	long ready = 0;
 	uint64_t ns = UINT64_MAX;
 	if (limit && jam_duration(limit, &ns)) return -EINVAL;
 	if (count < 0 || count > FD_SETSIZE) return -EINVAL;
-	bool console = in && count > 0 && FD_ISSET(0, in);
+	size_t used = 0;
+	struct pollfd *files = malloc((count ? count : 1) * sizeof *files);
+	if (!files) return -ENOMEM;
 	for (int i = 0; i < count; i++) {
-		if (i > 2 && ((in && FD_ISSET(i, in)) || (out && FD_ISSET(i, out)) || (except && FD_ISSET(i, except))) &&
-			!jam_file_open(i)) return -EBADF;
-		ready += (in && i && FD_ISSET(i, in)) + (out && FD_ISSET(i, out));
+		int wanted = (in && FD_ISSET(i, in) ? POLLIN : 0) | (out && FD_ISSET(i, out) ? POLLOUT : 0);
+		if (!wanted && !(except && FD_ISSET(i, except))) continue;
+		if (i > 2 && !jam_file_open(i)) { free(files); return -EBADF; }
+		files[used++] = (struct pollfd){.fd = i, .events = wanted};
 	}
-	if (except) FD_ZERO(except);
-	if (!console) return ready ? ready : jam_sleep(ns);
-	long input = wait_input(ready ? 0 : ns);
-	if (input < 0) return input;
-	if (input) ready++;
-	else FD_CLR(0, in);
+	long ready = wait_files(files, used, ns);
+	if (ready >= 0) {
+		ready = 0;
+		if (in) FD_ZERO(in);
+		if (out) FD_ZERO(out);
+		if (except) FD_ZERO(except);
+		for (size_t i = 0; i < used; i++) {
+			// An end without the other one can be read, and says so, or written, and fails
+			if (files[i].events & POLLIN && files[i].revents & (POLLIN | POLLHUP)) FD_SET(files[i].fd, in), ready++;
+			if (files[i].events & POLLOUT && files[i].revents & (POLLOUT | POLLERR)) FD_SET(files[i].fd, out), ready++;
+		}
+	}
+	free(files);
 	return ready;
 }
 

@@ -24,7 +24,10 @@ Each run gets a separate directory under `build/tests/`. The optional SQLite and
 ## Other changes
 
 - **Filesystem.** Validate intermediate directories, trailing slashes, name lengths, null paths, access modes and seek operations.
-  Directory enumeration handles copied host files, deleted names and seek cookies. Unsupported descriptor duplication reports an error.
+  Directory enumeration handles copied host files, deleted names and seek cookies. Numbers made by `dup` share one open file. `copy_file_range` and `sendfile` copy between files.
+  The host rejects a listing that does not fit in the buffer: the driver reads the whole directory and serves it in parts.
+- **Pipes.** `pipe` and stream `socketpair` work between threads, and with `poll` and `select`. There is no `SIGPIPE`.
+- **Memory.** `getrlimit` and `pthread_getattr_np` report the stack that `jam-link` was given. `JAM_HEAP` makes `malloc` fail at a limit.
 - **Console and threads.** Nonblocking reads, terminal control characters, poll/select waits and invalid descriptors have regression checks.
   Sleep durations are validated and saturated. Robust mutex recovery works. Ordinary signal handlers, per-thread masks,
   pending signals, `raise`, self-directed `kill` and cooperative `pthread_kill` are supported.
@@ -49,6 +52,7 @@ Each run gets a separate directory under `build/tests/`. The optional SQLite and
 make -C ports/sqlite
 tests/sqlite.sh       # Python 3 with sqlite3
 tests/media.sh        # Python 3, ffmpeg and ffprobe
+tests/javascript.sh   # the engine, bin/jam-js and the engine's own tests
 ```
 
 The SQLite fixture exits partway through an update after verifying that uncommitted changes reached disk.
@@ -65,7 +69,7 @@ The recording tests decode the MP4s and check colors, frame integrity, timing an
   Signals are cooperative. External signals, timers, alternate signal stacks, `SA_SIGINFO` handlers and asynchronous
   cancellation are outside the emulation. Unhandled terminating signals trap. No stack unwinding or C++ exception objects.
 - **Storage.** Guest writes last for one run. Permissions and timestamps are approximate. There is no general support
-  for links, directory renames, descriptor duplication, fixed mappings or writable shared file mappings.
+  for links, directory renames, duplicates of the console, fixed mappings or writable shared file mappings.
   Recording cannot switch audio formats once samples have been written.
 - **Model.** The cost constants are empirical for CoreVM 0.2.0. The five-billion-gas setting and the complete
   tuning sweeps are local predictions. Live runs use the release’s one-billion-gas budget. The complete upstream LevelDB suite has

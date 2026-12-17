@@ -1,0 +1,21 @@
+#!/bin/bash
+# Runs a program on the network that bin/jam-net up started, and prints what the chain accepted.
+#   jam-deploy FILE.corevm [--root DIR] [--env NAME=VALUE] -- NAME [ARGS...]
+# Everything in DIR becomes public. Ctrl+C stops looking at the program, not the program.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+[ $# -gt 0 ] || { sed -n '2,4p' "$0" | cut -c3- >&2; exit 2; }
+"$root/bin/jam-watch" check || { echo "Start the network with bin/jam-net up" >&2; exit 1; }
+log=$(mktemp "$root/build/jam-deploy.XXXXXX")
+trap 'rm -f "$log"' EXIT
+echo "Sending it to the network..." >&2
+deployed=0
+"$root/bin/jam-net" deploy "$@" >"$log" 2>&1 && deployed=1
+service=$(sed -n 's/^Service id: \([0-9a-f]*\).*/\1/p' "$log" | tail -1)
+if [ "$deployed" = 0 ] || [ -z "$service" ] || ! grep -q '^VM ID: 0' "$log"; then
+	tail "$log" >&2
+	echo "It was not deployed" >&2
+	exit 1
+fi
+echo "--- service $service" >&2
+"$root/bin/jam-output" "$service"

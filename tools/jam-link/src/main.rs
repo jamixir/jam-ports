@@ -4,7 +4,7 @@ use jam_program_blob_common::{write_metadata, ConventionalMetadata, CrateInfo};
 use object::elf::{FileHeader64, Rela64, SHT_SYMTAB};
 use object::elf::{R_RISCV_64, R_RISCV_CALL_PLT, R_RISCV_GOT_HI20, R_RISCV_HI20, R_RISCV_LO12_I, R_RISCV_LO12_S, R_RISCV_PCREL_LO12_I};
 use object::read::elf::{FileHeader, Rela, SectionHeader, Sym};
-use object::{LittleEndian as LE, Object, ObjectSection, SectionIndex, SectionKind};
+use object::{LittleEndian as LE, Object, ObjectSection, ObjectSymbol, SectionIndex, SectionKind};
 use polkavm_linker::{program_from_elf, Config, TargetInstructionSet};
 use std::collections::HashSet;
 use std::mem::size_of;
@@ -39,6 +39,7 @@ fn main() -> Result<()> {
     let mut elf = std::fs::read(&options.input).with_context(|| options.input.display().to_string())?;
     replace_instructions(&mut elf)?;
     clear_weak_references(&mut elf)?;
+    write_stack_size(&mut elf, options.stack)?;
     let mut config = Config::default();
     config.set_strip(!options.debug).set_min_stack_size(options.stack);
     // A JAM node only runs the JamV1 instruction set
@@ -82,6 +83,18 @@ fn replace_instructions(elf: &mut [u8]) -> Result<()> {
     for (at, new) in found {
         elf[at..at + 4].copy_from_slice(&new.to_le_bytes());
     }
+    Ok(())
+}
+
+/// Tells the program how large its stack is: drivers/jam/syscall.c answers getrlimit with it
+fn write_stack_size(elf: &mut [u8], size: u32) -> Result<()> {
+    let file = object::File::parse(&*elf)?;
+    let Some(symbol) = file.symbols().find(|s| s.name() == Ok("jam_stack_size")) else { return Ok(()) };
+    let section = file.section_by_index(symbol.section_index().context("jam_stack_size has no section")?)?;
+    let start = section.file_range().context("jam_stack_size has no value")?.0;
+    let at = (symbol.address() - section.address() + start) as usize;
+    let size = size.checked_next_multiple_of(4096).context("the stack is too large")?;
+    elf.get_mut(at..at + 4).context("jam_stack_size is outside the file")?.copy_from_slice(&size.to_le_bytes());
     Ok(())
 }
 

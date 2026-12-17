@@ -67,10 +67,20 @@ static long map(size_t size, int protection, int flags, long fd, size_t offset) 
 	return error;
 }
 
+// jam-link writes the right number here
+__attribute__((used)) const volatile uint32_t jam_stack_size = 1 << 20;
+#define STACK_TOP 0xfffe0000ull
+
 static long limit(int resource, struct rlimit *now) {
-	rlim_t most = resource == RLIMIT_NOFILE ? JAM_MAX_OPEN : RLIM_INFINITY;
+	rlim_t most = resource == RLIMIT_NOFILE ? JAM_MAX_OPEN : resource == RLIMIT_STACK ? jam_stack_size : RLIM_INFINITY;
 	if (now) *now = (struct rlimit){most, most};
 	return 0;
+}
+
+// Memory does not grow in place, and realloc copes with that. musl also asks for a page of the stack to
+// grow: ENOMEM, as it is followed by another one, says that it exists. This is how it measures the stack.
+static long remap(uintptr_t address) {
+	return address >= STACK_TOP - jam_stack_size && address < STACK_TOP ? -ENOMEM : -ENOSYS;
 }
 
 long host_syscall(long n, long a, long b, long c, long d, long e, long f) {
@@ -80,10 +90,14 @@ long host_syscall(long n, long a, long b, long c, long d, long e, long f) {
 long jam_syscall(long n, long a, long b, long c, long d, long e, long f) {
 	long result;
 	const long args[] = {a, b, c, d, e, f};
-	if (jam_console_syscall(n, args, &result) || jam_files_syscall(n, args, &result) || jam_threads_syscall(n, args, &result))
+	if (jam_console_syscall(n, args, &result) || jam_files_syscall(n, args, &result) || jam_threads_syscall(n, args, &result) ||
+		jam_pipes_syscall(n, args, &result))
 		return result;
 	switch (n) {
 	case SYS_clock_gettime: return get_time(a, (struct timespec *)b);
+	case SYS_clock_getres:
+		if (b) *(struct timespec *)b = (struct timespec){.tv_nsec = 1};
+		return 0;
 	case SYS_nanosleep: return sleep_for((const struct timespec *)a);
 	case SYS_clock_nanosleep:
 		return b & TIMER_ABSTIME ? sleep_until(a, (const struct timespec *)c) : sleep_for((const struct timespec *)c);
@@ -92,8 +106,13 @@ long jam_syscall(long n, long a, long b, long c, long d, long e, long f) {
 	case SYS_getpid: return 1;
 	case SYS_getppid: case SYS_getuid: case SYS_geteuid: case SYS_getgid: case SYS_getegid: return 0;
 	case SYS_umask: return 022;
+	case SYS_sched_getaffinity:  // one processor
+		if (b < 8 || b & 7) return -EINVAL;
+		*(uint64_t *)c = 1;
+		return 8;
 	case SYS_prlimit64: return limit(b, (struct rlimit *)d);
 	case SYS_mmap: return map(b, c, d, e, f);
+	case SYS_mremap: return remap(a);
 	case SYS_munmap:
 		if (b <= 0 || (a & 4095) || (uintptr_t)a > UINT32_MAX || (size_t)b > (1ull << 32) - a) return -EINVAL;
 		corevm_free((void *)a, b);

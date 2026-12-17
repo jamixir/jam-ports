@@ -74,7 +74,8 @@ step_sources() {
 	if ! git -C "$tc/picoalloc" cat-file -e "$PICOALLOC_REV^{commit}" 2>/dev/null; then
 		git -C "$tc/picoalloc" fetch --quiet --depth=1 "$PICOALLOC_URL" "$PICOALLOC_REV"
 	fi
-	git -C "$tc/picoalloc" -c advice.detachedHead=false checkout --quiet "$PICOALLOC_REV"
+	git -C "$tc/picoalloc" -c advice.detachedHead=false checkout --quiet --force "$PICOALLOC_REV"
+	git -C "$tc/picoalloc" apply "$tc/patches/picoalloc.patch"
 }
 
 # polkatool only tells cargo about the guest target; jam-link links and jam-run runs programs.
@@ -188,7 +189,8 @@ WRAPPER
 }
 
 step_malloc() {
-	if [ -f "$tc/picoalloc/libpicoalloc_native.a" ] && [ "$(cat "$tc/picoalloc/.built" 2>/dev/null)" = "$PICOALLOC_REV" ]; then return; fi
+	if [ "$tc/picoalloc/libpicoalloc_native.a" -nt "$tc/patches/picoalloc.patch" ] &&
+		[ "$(cat "$tc/picoalloc/.built" 2>/dev/null)" = "$PICOALLOC_REV" ]; then return; fi
 	say "malloc (picoalloc $PICOALLOC_TAG)"
 	cd "$tc/picoalloc"
 	RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C debuginfo=0" quiet picoalloc cargo build --locked \

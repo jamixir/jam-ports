@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Prints what a program writes on the local network, from the work packages that the chain accepted.
+
+jam-output SERVICE            follows it until the program ends, or waits for input
+jam-output SERVICE --so-far   prints what there is, and ends
+
+SERVICE is the number that bin/jam-net deploy shows: it is hexadecimal.
+"""
+import base64
+from datetime import datetime
+import json
+from pathlib import Path
+import re
+import sys
+import time
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+RUN = Path(__file__).resolve().parents[1] / 'build/net-runs/current'
+REPORTED = re.compile(rb'work_package=0x([0-9a-f]{64}) .*work_report=0x([0-9a-f]{64})')
+# How a program can stop in a package, in the numbers of CoreVM
+ENDED, FAILED, OUT_OF_GAS, WAITS = 0, 1, 3, 6
+SEGMENT = 4104
+# A package that the chain accepted is in its history for an epoch, 72 seconds here
+RECENT = 60
+
+
+class Unavailable(Exception):
+    pass
+
+
+def rpc(method, *params):
+    body = json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=params)).encode()
+    request = Request('http://127.0.0.1:19800/rpc', body, {'Content-Type': 'application/json'})
+    try:
+        with urlopen(request, timeout=20) as response:
+            answer = json.load(response)
+    except (URLError, OSError, ValueError) as error:
+        raise Unavailable(str(error)) from None
+    if 'error' in answer:
+        raise Unavailable(answer['error'].get('message'))
+    return answer['result']
+
+
+class Reader:
+    def __init__(self, data):
+        self.data, self.at = data, 0
+
+    def take(self, size):
+        part = self.data[self.at:self.at + size]
+        if len(part) != size:
+            raise ValueError('it is shorter than it says')
+        self.at += size
+        return part
+
+    def fixed(self, size):
+        return int.from_bytes(self.take(size), 'little')
+
+    def natural(self):  # Gray Paper, formula C.1
+        first = self.fixed(1)
+        extra = 0
+        while extra < 8 and first & 0x80 >> extra:
+            extra += 1
+        low = self.fixed(extra)
+        return low if extra == 8 else low + ((first & 0xff >> extra + 1) << 8 * extra)
+
+
+def digests(report):
+    """The service, the first exported segment and the result of each work item. Gray Paper, formulas C.27 to C.30"""
+    read = Reader(report)
+    read.take(32 + 4 + 32 + 2 + 32 + 2)      # availability: package, length, erasure root, shards, exports root, exports
+    read.take(32 + 4 + 3 * 32 + 4 + 32)      # context: anchor, its slot, state, beefy, lookup anchor, its slot and state
+    read.take(32 * read.natural())           # prerequisites
+    read.natural()                           # core
+    read.take(32)                            # authorizer
+    read.natural()                           # its gas
+    read.take(read.natural())                # its output
+    read.take(64 * read.natural())           # segment roots
+    first = 0
+    for _ in range(read.natural()):
+        service = read.fixed(4)
+        read.take(32 + 32 + 8)               # code, payload, gas to accumulate
+        result = read.take(read.natural()) if read.fixed(1) == 0 else None
+        *_, exports = [read.natural() for _ in range(5)]
+        yield service, first, exports, result
+        first += exports
+
+
+def streams(result):
+    """What CoreVM says about the first program: how it stopped, the segments before its output, and the size of each stream.
+    Seen in the packages of programs whose output was known: no document has this format."""
+    read = Reader(result)
+    if read.natural() != 1:
+        raise ValueError('it has more than one program')
+    read.take(4 + 8)                         # the program's number, its gas
+    outcome = read.natural()
+    if outcome not in (ENDED, FAILED, OUT_OF_GAS, WAITS):
+        sys.exit('--- the program stopped in a way that this tool does not know. See bin/jam-net stats')
+    if outcome == WAITS:
+        read.take(4)                         # for which kinds of input
+    pages = read.fixed(2) + read.fixed(2)
+    return outcome, pages, [read.fixed(4) for _ in range(2)]
+
+
+def texts(stream):
+    """A stream is a list of texts, each with the number of the frame that it came with"""
+    read = Reader(stream)
+    for _ in range(read.natural()):
+        read.natural()
+        yield read.take(read.natural())
+
+
+def show(package, first, result):
+    """Prints the output of one package. Says how the program stopped"""
+    outcome, pages, sizes = streams(result)
+    start = first + pages
+    segments = range(start, start + -(-sum(sizes) // SEGMENT))
+    data = b''.join(base64.b64decode(s) for s in rpc('fetchWorkPackageSegments', package, list(segments))) if segments else b''
+    at = 0
+    for target, size in zip((sys.stdout, sys.stderr), sizes):
+        for text in texts(data[at:at + size]) if size else ():
+            target.buffer.write(text)
+            target.flush()
+        at += size
+    return outcome
+
+
+def newest(logs):
+    """The time of the nodes' last lines, which is that of their clock"""
+    times = []
+    for log in logs:
+        tail = log.read_bytes()[-2000:].split(b'\n')
+        for line in reversed(tail):
+            try:
+                times.append(datetime.fromisoformat(line[:23].decode()))
+                break
+            except ValueError:
+                continue
+    return max(times)
+
+
+def packages(logs):
+    """The packages that the nodes ran since the last look. A node may write a line while it is read"""
+    for log in sorted(RUN.glob('logs/*/node_*.log')):
+        with log.open('rb') as file:
+            file.seek(logs.get(log, 0))
+            for line in file:
+                if not line.endswith(b'\n'):
+                    break
+                logs[log] = logs.get(log, 0) + len(line)
+                found = REPORTED.search(line)
+                if found:
+                    yield datetime.fromisoformat(line[:23].decode()), *(base64.b64encode(bytes.fromhex(h.decode())).decode() for h in found.groups())
+
+
+def main():
+    arguments = [a for a in sys.argv[1:] if a != '--so-far']
+    if len(arguments) != 1 or not re.fullmatch('[0-9a-f]{1,8}', arguments[0]):
+        sys.exit(__doc__.strip())
+    wanted, follow = int(arguments[0], 16), '--so-far' not in sys.argv
+    logs, known, waiting = {}, set(), []
+    while True:
+        if (RUN / 'stopped').exists():
+            sys.exit('The network stopped: ' + (RUN / 'stopped').read_text().strip())
+        for when, package, report in packages(logs):
+            if package in known:
+                continue
+            known.add(package)
+            for service, first, _, result in digests(base64.b64decode(rpc('workReport', report))):
+                if service == wanted:
+                    waiting.append((when, package, first, result))
+        waiting.sort()
+        best = rpc('bestBlock')['header_hash']
+        while waiting:
+            when, package, first, result = waiting[0]
+            # A builder sends the same run again when the chain did not accept its package: wait for the answer,
+            # and print it once
+            if 'Ready' not in rpc('workPackageStatus', best, package, best):
+                if (newest(logs) - when).total_seconds() < RECENT:
+                    if follow:
+                        break
+                    return
+                if len(waiting) > 1 and waiting[1][3] == result:
+                    waiting.pop(0)
+                    continue
+            waiting.pop(0)
+            if result is None:
+                sys.exit('--- the network could not run a package of this program')
+            outcome = show(package, first, result)
+            if outcome == WAITS and not waiting:
+                print('\n--- it waits for input: type in the monitor, in Console', file=sys.stderr)
+                return
+            if outcome in (ENDED, FAILED):
+                print('--- ended' + ' with an error' * (outcome == FAILED), file=sys.stderr)
+                sys.exit(outcome)
+        if not follow:
+            return
+        time.sleep(2)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Unavailable as error:
+        sys.exit(f'The network does not answer ({error}). See bin/jam-net status')
+    except KeyboardInterrupt:
+        sys.exit(130)

@@ -44,10 +44,11 @@ wakes up in the next one, exactly where it stopped.
 | C++ | Yes, but a `throw` ends the program, even inside a `try` |
 | SDL2, or SDL2_mixer with WAV, Ogg, MP3 or FLAC | Yes. MIDI music is silent: it is why DOOM has effects and no music |
 | Threads | Yes. They take turns, see [limits](#11-limits) |
-| More than 11.8 MB of memory | No |
-| Sockets, other processes, OpenGL, libraries loaded while it runs | No |
+| More than 11.8 MB of memory | No. With `HEAP` in its Makefile, `malloc` fails before that, and the program can say so |
+| `pipe` and `socketpair` | Yes, between threads |
+| Network sockets, other processes, OpenGL, libraries loaded while it runs | No |
 
-Sockets will never work. Every validator has to repeat the run and get the same result, so a program cannot
+Network sockets will never work. Every validator has to repeat the run and get the same result, so a program cannot
 talk to the outside while it runs.
 
 ## 4. What DOOM needed, and who does it now
@@ -64,6 +65,7 @@ driver that serves any program.
 | Text input | The same | `console.c`: each message from the monitor is a line. Waiting for one costs no gas |
 | Files | CoreVM only reads them | `files.c`: writes, renames and deletes in memory |
 | Threads | The PVM does one thing at a time | `threads.c`: one runs until it has to wait, then the next |
+| Pipes and pairs of sockets | CoreVM has none | `pipes.c`: they join the threads of the program |
 | `float`, `double` | The PVM has no floating point | `float.c`: the common operations cost a third of what they did |
 | `memcpy` and family | Gas is charged by block of instructions | `memory.c` |
 
@@ -325,14 +327,61 @@ These 24-second runs are from before the last driver fixes, except the Game Boy'
 | Zork I | A text adventure, one package for each command. `save` works | yes, played live |
 | Lua | Any script, or a prompt to type in | yes, both |
 | SQLite | A database made, filled and queried in one package | yes |
+| JavaScript | Scripts with files, timers and their own modules, in one package and in several | yes |
 | LevelDB | C++, CMake, threads and files, with its own test | yes |
 
 LevelDB is also how the drivers were tried. Of its 30 test programs, unchanged, 27 pass whole on this machine
 (five of them only with `--no-limits`, because they need more than 11.8 MB). The other three have tests that need another
 process, spin waiting for a thread, or wait for a time to pass.
 
+### JavaScript
+
+`bin/jam-js` runs a script with the QuickJS-ng 0.18.0 engine, with no change to its source:
+
+```sh
+bin/jam-js FILE.js ARGS...                              # on this machine, and says what it costs
+bin/jam-js --with lib --with data.json FILE.js          # with other files that it needs
+bin/jam-js --network FILE.js ARGS...                    # on the local network
+make -C ports/javascript run SCRIPT=repl.js             # a prompt
+JAM_RUN="--packages" bin/jam-js FILE.js                 # with more options of jam-run
+```
+
+The options go before the file: what comes after it is for the script. It sees only the files that you name, side by side in `/`.
+**On a network they become public**: do not send a directory with passwords or keys.
+
+| | |
+|---|---|
+| **Language** | All of modern JavaScript: classes, modules, `async`, generators, `BigInt`. No `Intl` |
+| **From Node.js** | `require`, also of files in `node_modules`, and `module.exports`. The modules `fs` (only the `Sync` functions), `path`, `process` and `util.inspect`. `setTimeout`, `setInterval`, `console` |
+| **From the engine** | [`std` and `os`](https://quickjs-ng.github.io/quickjs/stdlib): files, directories, workers |
+| **Not there** | The network, `fetch`, other processes, `Buffer`, `URL`, `TextEncoder`, the DOM, TypeScript. `import` finds files and the modules above, but not packages by their name |
+
+The part of Node.js is in [`_jam.js`](../ports/javascript/files/_jam.js), a file of this kit. It is small, so a package written for Node.js
+often needs something else. A bundler can put a program with its packages in one file.
+
+A small script takes 70 to 100 million gas, a tenth of a package. `fib(25)` takes about 700 million: the engine is an interpreter, inside the
+PVM. A longer script goes on in the next package, with all its state. Without memory it ends with `out of memory`.
+
+Of 92 test scripts of the engine, 91 do here the same as on a Mac. The other one opens processes. To repeat the basic checks,
+run `tests/javascript.sh`.
+
+### See what a program prints, without the monitor
+
+`bin/jam-net deploy` and `make deploy` show a `Service id`. This follows the output of any program in the terminal:
+
+```sh
+bin/jam-deploy FILE.corevm --root DIR -- NAME ARGS...    # both steps in one
+bin/jam-output SERVICE               # until the program ends or waits for input
+bin/jam-output SERVICE --so-far      # only what there is
+```
+
+It prints what the chain accepted, first the normal output of each package and then its errors. A program that ends with an error makes
+the command do the same. It works with the network of `bin/jam-net`, as it finds the packages in the logs of the nodes.
+
 ## 11. Limits
 
+- **Files on a Jamixir node: 6 MB each, the program included.** A larger one breaks the connection: `restart required`. A program with 533
+  files was not deployed either: put many small files in a few large ones.
 - **Memory: 11.8 MB in use at most.** 3030 pages of 4 KB worked on the network, 3072 did not.
 - **Threads take turns.** A thread that spins until another one does something, without any call, never lets
   it run. Clock reads advance virtual time. Repeated reads eventually yield, and when all threads wait the scheduler advances to the next wakeup.

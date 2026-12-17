@@ -15,7 +15,7 @@ fi
 if [ "$#" = 0 ]; then set -- sqlite leveldb zork lua gameboy doom tyrian; fi
 for port; do
 	case "$port" in
-		sqlite|leveldb|gameboy|doom|tyrian|zork|lua|bitcoin) ;;
+		sqlite|leveldb|gameboy|doom|tyrian|zork|lua|bitcoin|javascript) ;;
 		*) echo "Unknown port: $port" >&2; exit 1 ;;
 	esac
 	make -s -C "ports/$port" all
@@ -61,7 +61,7 @@ for port; do
 	else
 		make -s -C "ports/$port" deploy >"$log" 2>&1 || { tail "$log"; exit 1; }
 	fi
-	id=$(sed -n 's/^Service id: \([0-9][0-9]*\).*/\1/p' "$log" | tail -1)
+	id=$(sed -n 's/^Service id: \([0-9a-f][0-9a-f]*\).*/\1/p' "$log" | tail -1)
 	test -n "$id" && grep -q '^VM ID: 0' "$log" || { tail "$log"; exit 1; }
 	echo "Checking $port in service $id"
 	if [ "$watch" = 1 ]; then
@@ -82,7 +82,7 @@ for port; do
 		# Require a stream of actual output, not just a loop burning gas.
 		echo "$activity" | video_ready
 	fi
-	python3 tests/finality.py "$run" "$port" "$id"
+	python3 tests/finality.py "$run" "$port" "$((16#$id))"
 	if [ "$watch" = 1 ]; then
 		# Once verification passes, Ctrl+C is a successful end to the viewing session.
 		trap 'echo; exit 0' INT

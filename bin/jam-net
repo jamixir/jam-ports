@@ -2,7 +2,7 @@
 # A JAM network on this machine: six Jamixir nodes, a CoreVM builder and the web monitor.
 #   jam-net up                              start it and wait for the first finalized block
 #   jam-net deploy FILE.corevm [-r DIR] [-- ARGS...]   run a program on it
-#   jam-net stats [SERVICE [LINES]]         what the last work packages did
+#   jam-net stats [SERVICE [LINES]]         what the last work packages did. SERVICE is the number that deploy shows
 #   jam-net key HEX                         programs deployed from now on take what is typed in the
 #                                           monitor whose first page shows this input key
 #   jam-net resources                       local RSS by process tree and disk usage, without RPC
@@ -40,8 +40,8 @@ key() {
 # One line per work package
 stats() {
 	LC_ALL=C sed $'s/\x1b\\[[0-9;]*m//g' "$run/builder.log" | tr -d '\000-\010\013-\037\177' | awk -v only="${1:-}" '
-		match($0, /\[ *[0-9]+(\/[0-9]+ *)?\]/) { service = substr($0, RSTART + 1) + 0 }
-		only != "" && service != only { next }
+		match($0, /\[ *[0-9a-f]+(\/[0-9]+ *)?\]/) { service = substr($0, RSTART + 1, RLENGTH - 2); gsub(/ |\/.*/, "", service) }
+		only != "" && service "" != only "" { next }
 		/initial program run/ { package[service] = 0 }
 		/Exported .* page/ {
 			sub(/.*Exported /, "")
@@ -49,9 +49,9 @@ stats() {
 		}
 		/Suspended with outcome/ {
 			sub(/.*outcome /, "")
-			printf "service %d  package %4d  %s  %s\n", service, ++package[service], exported[service], $0
+			printf "service %s  package %4d  %s  %s\n", service, ++package[service], exported[service], $0
 		}
-		/Refine failed/ { sub(/.*Refine/, "refine"); printf "service %d  %s\n", service, $0 }' | tail -"${2:-20}"
+		/Refine failed/ { sub(/.*Refine/, "refine"); printf "service %s  %s\n", service, $0 }' | tail -"${2:-20}"
 }
 
 need() {

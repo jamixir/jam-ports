@@ -1,0 +1,58 @@
+#!/bin/bash
+# Runs a JavaScript file on the PVM: on this machine, or on the local JAM network.
+#
+#   jam-js [OPTIONS] FILE.js [ARGS...]
+#
+#   --network      on the network that bin/jam-net up started, and prints what the chain accepted
+#   --with PATH    another file or directory that it needs, next to FILE.js. Can be repeated.
+#                  On a network, everything in it becomes public
+#
+# JAM_RUN has more options for jam-run, such as JAM_RUN="--refine-gas 5e9 --packages"
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+program="$root/build/javascript/javascript.corevm"
+usage() { sed -n '2,10p' "$0" | cut -c3- >&2; exit 2; }
+fail() { echo "jam-js: $*" >&2; exit 1; }
+
+network=0 with=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--network) network=1; shift ;;
+	--with) [ $# -gt 1 ] || usage; with+=("$2"); shift 2 ;;
+	--) shift; break ;;
+	-*) usage ;;
+	*) break ;;
+	esac
+done
+[ $# -gt 0 ] || usage
+script=$1; shift
+[ -f "$script" ] || fail "$script is not a file"
+if [ "$network" = 1 ]; then "$root/bin/jam-watch" check || fail "start the network with bin/jam-net up"; fi
+
+mkdir -p "$root/build"
+if ! make -s -C "$root/ports/javascript" >"$root/build/javascript.log" 2>&1; then
+	tail "$root/build/javascript.log" >&2
+	fail "the engine was not built. All of it is in build/javascript.log"
+fi
+
+# What the program sees as its disk
+files=$(mktemp -d "$root/build/jam-js.XXXXXX")
+trap 'rm -rf "$files"' EXIT
+cp "$root/ports/javascript/files/_jam.js" "$files"
+for path in "$script" ${with[@]+"${with[@]}"}; do
+	[ -e "$path" ] || fail "$path is not there"
+	name=$(basename "$(cd "$(dirname "$path")" && pwd)/$(basename "$path")")
+	case "$name" in . | .. | /) fail "--with needs the name of a file or directory, not $path" ;; esac
+	[ ! -e "$files/$name" ] || fail "there are two files with the name $name"
+	cp -RL "$path" "$files/$name"
+done
+script=$(basename "$script")
+
+# The memory that the engine can take, from the port
+heap=$(sed -n 's/^HEAP *= *//p' "$root/ports/javascript/Makefile")
+if [ "$network" = 0 ]; then
+	# shellcheck disable=SC2086
+	"$root/sysroot/bin/jam-run" --root "$files" --env "JAM_HEAP=$heap" ${JAM_RUN:-} "$program" qjs --std _jam.js "$script" "$@"
+	exit
+fi
+"$root/bin/jam-deploy" "$program" --root "$files" --env "JAM_HEAP=$heap" -- qjs --std _jam.js "$script" "$@"

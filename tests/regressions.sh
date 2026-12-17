@@ -48,6 +48,37 @@ contains 'usleep 0'
 check signals 'signals and deferred cancellation ok'
 check main_exits 'thread 2 done'
 contains 'thread 1 done'
+check copy_range 'copied 200000, at 200000 and 200000'
+contains 'the same 1'
+contains 'sendfile 2, at 7 and 0'
+contains 'it is A'
+contains 'overlap -1 Invalid argument'
+contains 'to a file that is only read -1 Bad file descriptor'
+check stack_size 'limit 1, size 1, contains this 1'
+contains 'all of it can be used 1'
+contains 'the number of the process 1'
+jam-link "$work/stack_size.elf" --stack 300000 -o "$work/stack_size.corevm"
+jam-run "$work/stack_size.corevm" stack_size 303104 >"$work/stack_size.out" 2>"$work/stack_size.log"
+contains 'limit 1, size 1, contains this 1'
+echo "ok      the size of the stack given to jam-link"
+mkdir "$work/root/many"
+long=$(printf 'x%.0s' $(seq 90))
+for i in $(seq 300); do : >"$work/root/many/${long:0:$((i % 90 + 1))}$i"; done
+: >"$work/root/many/1"
+build many_files
+jam-run --root "$work/root" "$work/many_files.corevm" many_files 301 >"$work/many_files.out" 2>"$work/many_files.log"
+contains 'found all of them 1'
+contains 'goes back to the middle 1'
+contains 'and on to the end 1'
+contains 'cannot be removed: Directory not empty'
+echo "ok      many_files"
+build heap_limit
+run 0 --env JAM_HEAP=5000000
+contains 'malloc fails 1, after 4 MB'
+contains 'and works again 1'
+run 1
+logged 'of memory: with more than'
+echo "ok      heap_limit"
 check twice 'a == b: 0, a holds "data of a"'
 contains 'c holds "data of c"'
 build heap_end

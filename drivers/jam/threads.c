@@ -98,7 +98,7 @@ static long send_signal(struct thread *to, long sig) {
 static long disposition(long sig, const struct action *set, struct action *old, long size) {
 	if (sig <= 0 || sig >= _NSIG || size != sizeof(uint64_t)) return -EINVAL;
 	if (set && (sig == SIGKILL || sig == SIGSTOP)) return -EINVAL;
-	if (set && sig != SIGCANCEL && (set->flags & (SA_SIGINFO | SA_ONSTACK))) return -ENOSYS;
+	if (set && sig != SIGCANCEL && set->flags & SA_SIGINFO) return -ENOSYS;
 	if (old) *old = actions[sig];
 	if (set) {
 		actions[sig] = *set;

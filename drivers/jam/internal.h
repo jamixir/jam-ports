@@ -11,6 +11,19 @@ bool jam_console_syscall(long n, const long args[6], long *result);
 bool jam_file_open(long fd);
 bool jam_files_syscall(long n, const long args[6], long *result);
 bool jam_threads_syscall(long n, const long args[6], long *result);
+bool jam_pipes_syscall(long n, const long args[6], long *result);
+
+// Each end of a pipe, or of a pair of sockets, which are two pipes, is an open file
+struct jam_pipe;
+struct jam_pipe *jam_pipe_new(void);
+void jam_pipe_close(struct jam_pipe *in, struct jam_pipe *out);
+int jam_pipe_events(const struct jam_pipe *in, const struct jam_pipe *out);
+size_t jam_pipe_size(const struct jam_pipe *in);
+long jam_pipe_read(struct jam_pipe *pipe, uint8_t *to, size_t size, bool nonblock, bool peek);
+long jam_pipe_write(struct jam_pipe *pipe, const uint8_t *from, size_t size, bool nonblock);
+long jam_pipes_wait(uint64_t ns);  // until any of them changes, or this time
+long jam_pipe_open(int numbers[2], int flags, bool sockets);
+bool jam_pipe_ends(long fd, struct jam_pipe **in, struct jam_pipe **out, int *flags);
 
 #define JAM_MAX_OPEN 256  // files at the same time
 // Copies a part of an open file to memory. 0 or an error.

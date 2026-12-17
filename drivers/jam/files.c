@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
@@ -34,15 +35,21 @@ static struct file root = {.path = "/", .kind = DIRECTORY, .uses = 1}, *files = 
 
 static int last_id;
 
-static struct opened {
-	char *path;  // NULL if this number is free
+struct opened {
+	char *path;
 	struct file *file;  // NULL if it is one of the host's
 	bool is_directory;
 	int flags, last_id;
 	size_t position, skip;  // directory cookies count entries in the combined listing
 	long host;  // the number the host gave, and where the host is in that file
 	size_t host_position;
-} opened[JAM_MAX_OPEN];
+	char *names;  // what the host has in a directory, and how much of it was listed
+	size_t names_size, at;
+	struct jam_pipe *in, *out;  // it is an end of a pipe, or of two
+	int numbers;  // how many it has: dup gives it another one
+};
+
+static struct opened *opened[JAM_MAX_OPEN];  // by number
 
 static char current[PATH_MAX] = "/";  // directory
 
@@ -55,13 +62,15 @@ static void host_close(long fd) {
 }
 
 static long host_stat(const char *path, struct stat *st) {
-	return host_syscall(SYS_newfstatat, AT_FDCWD, (long)path, (long)st, 0, 0, 0);
+	long error = host_syscall(SYS_newfstatat, AT_FDCWD, (long)path, (long)st, 0, 0, 0);
+	// On a network this is the 32 MB of a file's block there, and programs take it as the size for a buffer
+	if (!error) st->st_blksize = 4096;
+	return error;
 }
 
 static struct opened *by_fd(long fd) {
 	if (fd < FIRST_FD || fd >= FIRST_FD + JAM_MAX_OPEN) return NULL;
-	struct opened *o = &opened[fd - FIRST_FD];
-	return o->path ? o : NULL;
+	return opened[fd - FIRST_FD];
 }
 
 bool jam_file_open(long fd) { return by_fd(fd) != NULL; }
@@ -223,10 +232,8 @@ static long seek(struct opened *o, long offset, int whence) {
 	if (o->is_directory) {
 		if (whence == SEEK_CUR && !offset) return o->position;
 		if (whence != SEEK_SET || offset < 0) return -EINVAL;
-		host_close(o->host);
-		o->host = host_open(o->path);
 		o->last_id = last_id;
-		o->position = o->host_position = 0;
+		o->position = o->host_position = o->at = 0;
 		o->skip = offset;
 		return offset;
 	}
@@ -258,28 +265,50 @@ static const char *name_in(const char *directory, const char *path) {
 	return *name && !strchr(name, '/') ? name : NULL;
 }
 
+// The host answers EINVAL, and loses its place, if it has more names than fit: it is asked again with more room
+static long read_directory(struct opened *o) {
+	size_t room = 4096, size = 0;
+	for (;;) {
+		char *names = realloc(o->names, room);
+		if (!names) return -ENOMEM;
+		o->names = names;
+		long got = room - size < 64 ? -EINVAL : host_syscall(SYS_getdents64, o->host, (long)names + size, room - size, 0, 0, 0);
+		if (got > 0) { size += got; continue; }
+		if (got != -EINVAL || room >= 1 << 24) {
+			if (got) return got;
+			host_close(o->host);
+			o->host = -1, o->names_size = size;
+			return 0;
+		}
+		host_close(o->host);
+		o->host = host_open(o->path);
+		if (o->host < 0) return o->host;
+		room *= 2, size = 0;
+	}
+}
+
 static long list(struct opened *o, char *to, size_t room) {
 	static char path[PATH_MAX];
 	if (!o->is_directory) return -ENOTDIR;
 	size_t used = 0;
-	while (o->host >= 0 && !used) {
-		long got = host_syscall(SYS_getdents64, o->host, (long)to, room, 0, 0, 0);
-		if (got < 0) return got;
-		if (!got) {
-			host_close(o->host);
-			o->host = -1;
-			o->host_position = o->position;
-			break;
+	if (!o->position) o->last_id = last_id;  // what is created from now on does not appear
+	if (o->host >= 0) {
+		long error = read_directory(o);
+		if (error) return error;
+	}
+	for (; o->at < o->names_size; o->at += ((struct dirent *)(o->names + o->at))->d_reclen) {
+		const struct dirent *entry = (struct dirent *)(o->names + o->at);
+		size_t length = o->path[1] ? strlen(o->path) : 0;
+		if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") || length + strlen(entry->d_name) + 2 > PATH_MAX) continue;
+		memcpy(path, o->path, length), path[length] = '/', strcpy(path + length + 1, entry->d_name);
+		if (find(path)) continue;
+		if (o->position >= o->skip) {
+			if (used + entry->d_reclen > room) return used ? (long)used : -EINVAL;
+			struct dirent *copy = memcpy(to + used, entry, entry->d_reclen);
+			copy->d_off = o->position + 1;
+			used += entry->d_reclen;
 		}
-		for (long at = 0; at < got;) {
-			struct dirent *entry = (struct dirent *)(to + at);
-			size_t size = entry->d_reclen;
-			if (!absolute(path, o - opened + FIRST_FD, entry->d_name, false) && name_in(o->path, path) && !find(path)) {
-				entry->d_off = ++o->position;
-				if (o->position > o->skip) memmove(to + used, entry, size), used += size;
-			}
-			at += size;
-		}
+		o->host_position = ++o->position;
 	}
 	if (used) return used;
 	size_t at = o->host_position;
@@ -288,7 +317,7 @@ static long list(struct opened *o, char *to, size_t room) {
 		if (!name || file->kind == DELETED || file->id > o->last_id || ++at <= o->position) continue;
 		if (at <= o->skip) { o->position = at; continue; }
 		size_t size = (offsetof(struct dirent, d_name) + strlen(name) + 8) & -8;
-		if (used + size > room) break;
+		if (used + size > room) return used ? (long)used : -EINVAL;
 		struct dirent *entry = (struct dirent *)(to + used);
 		entry->d_ino = file->inode;
 		entry->d_off = o->position = at;
@@ -324,8 +353,9 @@ static struct file *own(const char *path, bool empty) {
 	if (file && existed) {
 		file->device = st.st_dev, file->inode = st.st_ino;
 		// Existing readers keep their offsets and now see writes through any descriptor.
-		for (struct opened *o = opened; o < opened + JAM_MAX_OPEN; o++) {
-			if (!o->path || o->file || strcmp(o->path, path)) continue;
+		for (int i = 0; i < JAM_MAX_OPEN; i++) {
+			struct opened *o = opened[i];
+			if (!o || o->file || strcmp(o->path, path)) continue;
 			host_close(o->host);
 			o->host = -1, o->file = file, file->uses++;
 		}
@@ -333,10 +363,22 @@ static struct file *own(const char *path, bool empty) {
 	return file;
 }
 
+// The lowest number that is free from this one on
+static long free_number(long least) {
+	for (long fd = least < FIRST_FD ? FIRST_FD : least; fd < FIRST_FD + JAM_MAX_OPEN; fd++) if (!opened[fd - FIRST_FD]) return fd;
+	return -EMFILE;
+}
+
+static struct opened *take_number(long fd, struct opened value) {
+	struct opened *o = malloc(sizeof *o);
+	if (!o) return NULL;
+	*o = value, o->numbers = 1;
+	return opened[fd - FIRST_FD] = o;
+}
+
 static long open_path(const char *path, int flags) {
-	struct opened *o = opened;
-	while (o < opened + JAM_MAX_OPEN && o->path) o++;
-	if (o == opened + JAM_MAX_OPEN) return -EMFILE;
+	long fd = free_number(0);
+	if (fd < 0) return fd;
 	struct stat st;
 	bool exists = !status(path, &st), is_directory = exists && S_ISDIR(st.st_mode), writes = (flags & O_ACCMODE) != O_RDONLY;
 	if (!exists && !(flags & O_CREAT)) return -ENOENT;
@@ -349,18 +391,121 @@ static long open_path(const char *path, int flags) {
 	long host = file && !is_directory ? -1 : host_open(path);
 	if (!file && host < 0) return host;
 	char *name = strdup(path);
-	if (!name) { host_close(host); return -ENOMEM; }
+	if (!name || !take_number(fd, (struct opened){.path = name, .file = file, .is_directory = is_directory, .flags = flags,
+		.host = host, .last_id = last_id})) {
+		host_close(host), free(name);
+		return -ENOMEM;
+	}
 	if (file) file->uses++;
-	*o = (struct opened){.path = name, .file = file, .is_directory = is_directory, .flags = flags, .host = host, .last_id = last_id};
-	return FIRST_FD + (o - opened);
+	return fd;
 }
 
-static long close_file(struct opened *o) {
+static long close_number(long fd) {
+	struct opened *o = by_fd(fd);
+	if (!o) return -EBADF;
+	opened[fd - FIRST_FD] = NULL;
+	if (--o->numbers) return 0;
+	if (o->in || o->out) jam_pipe_close(o->in, o->out);
 	if (o->file) release(o->file);
 	host_close(o->host);
-	free(o->path);
-	o->path = NULL;
+	free(o->names), free(o->path), free(o);
 	return 0;
+}
+
+static long duplicate(long from, long to) {
+	struct opened *o = by_fd(from);
+	if (!o) return -EBADF;
+	if (to < FIRST_FD || to >= FIRST_FD + JAM_MAX_OPEN) return to < 0 || to >= FIRST_FD ? -EBADF : -ENOSYS;  // the console stays
+	if (by_fd(to) == o) return to;
+	close_number(to);
+	opened[to - FIRST_FD] = o, o->numbers++;
+	return to;
+}
+
+static long duplicate_from(long from, long least) {
+	if (least < 0 || least >= FIRST_FD + JAM_MAX_OPEN) return -EINVAL;
+	long to = by_fd(from) ? free_number(least) : -EBADF;
+	return to < 0 ? to : duplicate(from, to);
+}
+
+long jam_pipe_open(int numbers[2], int flags, bool sockets) {
+	if (!numbers) return -EFAULT;
+	if (flags & ~(O_NONBLOCK | O_CLOEXEC)) return -EINVAL;
+	long first = free_number(0), second = first < 0 ? first : free_number(first + 1);
+	if (second < 0) return second;
+	struct jam_pipe *pipe = jam_pipe_new(), *back = sockets ? jam_pipe_new() : NULL;
+	char *names[2] = {strdup("pipe"), strdup("pipe")};
+	if (pipe && (back || !sockets) && names[0] && names[1] &&
+		take_number(first, (struct opened){.path = names[0], .host = -1, .flags = flags | (sockets ? O_RDWR : O_RDONLY), .in = pipe, .out = back})) {
+		if (take_number(second, (struct opened){.path = names[1], .host = -1, .flags = flags | (sockets ? O_RDWR : O_WRONLY), .in = back, .out = pipe})) {
+			numbers[0] = first, numbers[1] = second;
+			return 0;
+		}
+		free(opened[first - FIRST_FD]);
+		opened[first - FIRST_FD] = NULL;
+	}
+	free(names[0]), free(names[1]), free(pipe), free(back);
+	return -ENOMEM;
+}
+
+bool jam_pipe_ends(long fd, struct jam_pipe **in, struct jam_pipe **out, int *flags) {
+	struct opened *o = by_fd(fd);
+	if (!o) return false;
+	*in = o->in, *out = o->out, *flags = o->flags;
+	return true;
+}
+
+static long pipe_call(struct opened *o, long n, const long args[6]) {
+	bool nonblock = o->flags & O_NONBLOCK, write = n == SYS_write || n == SYS_writev;
+	const struct iovec one = {(void *)args[1], args[2]}, *parts = n == SYS_readv || n == SYS_writev ? (const struct iovec *)args[1] : &one;
+	struct jam_pipe *in = o->in, *out = o->out;
+	long total = 0;
+	switch (n) {
+	case SYS_read: case SYS_write: case SYS_readv: case SYS_writev:
+		for (long i = 0; i < (parts == &one ? 1 : args[2]); i++) {
+			// Only the first part to be read waits
+			long done = write ? jam_pipe_write(out, parts[i].iov_base, parts[i].iov_len, nonblock)
+				: jam_pipe_read(in, parts[i].iov_base, parts[i].iov_len, nonblock || total, false);
+			if (done < 0) return total ? total : done;
+			total += done;
+			if ((size_t)done < parts[i].iov_len) break;
+		}
+		return total;
+	case SYS_fstat:
+		*(struct stat *)args[1] = (struct stat){.st_mode = (in && out ? S_IFSOCK : S_IFIFO) | 0600, .st_nlink = 1, .st_dev = 2,
+			.st_ino = (uintptr_t)o, .st_blksize = 4096, .st_size = 0};
+		return 0;
+	case SYS_ioctl:
+		if (args[1] == FIONREAD) { *(int *)args[2] = jam_pipe_size(in); return 0; }
+		if (args[1] != FIONBIO) return -ENOTTY;
+		o->flags = (o->flags & ~O_NONBLOCK) | (*(int *)args[2] ? O_NONBLOCK : 0);
+		return 0;
+	case SYS_ftruncate: case SYS_fsync: case SYS_fdatasync: return -EINVAL;
+	default: return -ESPIPE;  // it has no positions
+	}
+}
+
+// Copies a part of a file to another one. Both can be the same.
+static long copy(struct opened *to, struct opened *from, off_t *to_place, off_t *from_place, size_t size) {
+	if (from->is_directory || to->is_directory) return -EISDIR;
+	if (to->in || to->out || from->in || from->out) return -EINVAL;
+	if ((to->flags & O_ACCMODE) == O_RDONLY || (from->flags & O_ACCMODE) == O_WRONLY || to->flags & O_APPEND) return -EBADF;
+	size_t in = from_place ? *from_place : (off_t)from->position, out = to_place ? *to_place : (off_t)to->position, done = 0;
+	if ((long)in < 0 || (long)out < 0) return -EINVAL;
+	if (from->file == to->file && in < out + size && out < in + size) return -EINVAL;
+	while (done < size) {
+		size_t part = size - done < CHUNK ? size - done : CHUNK;
+		// The end of the file is only known when it comes
+		if (!reserve(to->file, out + part)) return done ? (long)done : -ENOSPC;
+		long got = read_at(from, to->file->data + out, part, in);
+		if (got < 0 && !done) return got;
+		if (got <= 0) break;
+		in += got, out += got, done += got;
+		if (out > to->file->size) to->file->size = out;
+	}
+	*(from_place ? from_place : (off_t *)&from->position) = in;
+	*(to_place ? to_place : (off_t *)&to->position) = out;
+	return done;
 }
 
 // Who has the file open can still use it
@@ -380,7 +525,7 @@ static long delete(const char *path, bool is_directory, bool as_directory) {
 		long fd = open_path(path, O_RDONLY);
 		if (fd < 0) return fd;
 		long size = list(by_fd(fd), (char *)names, sizeof names);
-		close_file(by_fd(fd));
+		close_number(fd);
 		if (size) return size < 0 ? size : -ENOTEMPTY;
 	}
 	return remove_name(path);
@@ -445,6 +590,7 @@ static long by_number(long n, const long args[6]) {
 	struct opened *o = by_fd(args[0]);
 	const struct iovec one = {(void *)args[1], args[2]}, *parts = (const struct iovec *)args[1];
 	if (!o) return -EBADF;
+	if ((o->in || o->out) && n != SYS_close && n != SYS_fcntl) return pipe_call(o, n, args);
 	switch (n) {
 	case SYS_read: return transfer(o, &one, 1, false);
 	case SYS_write: return transfer(o, &one, 1, true);
@@ -456,7 +602,7 @@ static long by_number(long n, const long args[6]) {
 	case SYS_getdents64: return list(o, (char *)args[1], args[2]);
 	case SYS_ftruncate: return (o->flags & O_ACCMODE) == O_RDONLY ? -EBADF : truncate_to(o->file, args[1]);
 	case SYS_fstat: return o->file ? describe(o->file, (struct stat *)args[1]) : host_stat(o->path, (struct stat *)args[1]);
-	case SYS_close: return close_file(o);
+	case SYS_close: return close_number(args[0]);
 	case SYS_ioctl: return -ENOTTY;
 	case SYS_fcntl:
 		switch (args[1]) {
@@ -469,7 +615,7 @@ static long by_number(long n, const long args[6]) {
 		case F_SETFD: o->flags = (o->flags & ~O_CLOEXEC) | (args[2] & FD_CLOEXEC ? O_CLOEXEC : 0); return 0;
 		case F_GETFL: return o->flags & (O_ACCMODE | O_APPEND | O_NONBLOCK);
 		case F_SETFL: o->flags = (o->flags & ~(O_APPEND | O_NONBLOCK)) | (args[2] & (O_APPEND | O_NONBLOCK)); return 0;
-		case F_DUPFD: case F_DUPFD_CLOEXEC: return -ENOSYS;
+		case F_DUPFD: case F_DUPFD_CLOEXEC: return duplicate_from(args[0], args[2]);
 		default: return -EINVAL;
 		}
 	default: return 0;  // permissions, and nothing to wait for
@@ -479,7 +625,7 @@ static long by_number(long n, const long args[6]) {
 long jam_files_map(void *to, size_t size, long fd, size_t offset) {
 	struct opened *o = by_fd(fd);
 	if (!o) return -EBADF;
-	if (o->is_directory) return -ENODEV;
+	if (o->is_directory || o->in || o->out) return -ENODEV;
 	if ((o->flags & O_ACCMODE) == O_WRONLY) return -EACCES;
 	long got = 1;
 	for (size_t done = 0; done < size && got > 0; done += got) {
@@ -501,6 +647,16 @@ bool jam_files_syscall(long n, const long args[6], long *result) {
 	case SYS_fdatasync: case SYS_fchmod: case SYS_fchown:
 		*result = by_number(n, args);
 		return true;
+	case SYS_dup: *result = duplicate_from(args[0], 0); return true;
+	case SYS_dup3: *result = args[0] == args[1] ? -EINVAL : duplicate(args[0], args[1]); return true;
+	case SYS_copy_file_range: case SYS_sendfile: {
+		bool send = n == SYS_sendfile;  // it has the output first
+		struct opened *from = by_fd(args[send]), *to = by_fd(args[send ? 0 : 2]);
+		if (!from || !to) *result = args[send] <= 2 || args[send ? 0 : 2] <= 2 ? -EINVAL : -EBADF;
+		else if (send) *result = copy(to, from, NULL, (off_t *)args[2], args[3]);
+		else *result = copy(to, from, (off_t *)args[3], (off_t *)args[1], args[4]);
+		return true;
+	}
 	case SYS_getcwd:
 		if (strlen(current) >= (size_t)args[1]) *result = -ERANGE;
 		else strcpy((char *)args[0], current), *result = strlen(current) + 1;

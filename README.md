@@ -2,7 +2,7 @@
 
 **Bring a program that already exists, change as little as possible, and run it on [JAM](https://graypaper.com).**
 
-jam-ports is a toolkit for C and C++. It has a compiler, the C and C++ libraries, SDL2, and drivers that give a program what
+jam-ports is a toolkit for C, C++ and JavaScript. It has a compiler, the C and C++ libraries, SDL2, and drivers that give a program what
 it expects to find in an operating system: files, a clock, threads, a screen, sound and a keyboard. It also runs the result on
 your machine, with no network, and says what it would cost on one.
 
@@ -19,7 +19,7 @@ test network, with 1 billion gas in each package, games run at [9% to 33% of it]
 | | |
 |---|---|
 | **Your machine** | macOS on Apple silicon. Linux x86-64 is not tested, and [needs a PVM library](#run-on-your-own-pvm) to run programs |
-| **Languages** | C and C++. Rust programs already ran in an experiment; support for it is not in the kit yet |
+| **Languages** | C and C++, and scripts in [JavaScript](docs/guide.md#javascript) and Lua. Rust programs already ran in an experiment; support for it is not in the kit yet |
 | **Programs** | For the terminal, or with SDL2 |
 | **Not possible** | Network connections, other processes, OpenGL, more than 11.8 MB of memory in use. A C++ `throw` ends the program |
 
@@ -70,11 +70,32 @@ network  1 package(s) of 1,000,000,000 gas
 
 `jam-c++` does the same for C++. `jam-run --help` shows how to give a program files, keys and environment variables.
 
+## Run a JavaScript file
+
+```sh
+cat >hello.js <<'END'
+const fs = require("fs");
+fs.writeFileSync("note.txt", "2^256 = " + 2n ** 256n);
+setTimeout(() => console.log(fs.readFileSync("note.txt", "utf8"), process.argv.slice(2)), 100);
+END
+
+bin/jam-js hello.js one two                  # on the PVM of this machine
+bin/jam-js --network hello.js one two        # on the JAM network that bin/jam-net up started
+```
+
+```
+2^256 = 115792089237316195423570985008687907853269984665640564039457584007913129639936 [ 'one', 'two' ]
+```
+
+With `--network` the text comes from the work packages that the chain accepted, in a minute or two. `--with PATH` adds other files
+and directories that the script needs. [What a script can use](docs/guide.md#javascript).
+
 ## Examples
 
 | Command | What it is |
 |---|---|
 | `make -C ports/zork run` | Zork, a text adventure. Type `open mailbox`, then `read leaflet` |
+| `make -C ports/javascript run` | JavaScript, with the QuickJS-ng engine |
 | `make -C ports/lua run` | The Lua interpreter, with a script |
 | `make -C ports/sqlite run` | SQLite makes a database and queries it |
 | `make -C ports/leveldb run` | LevelDB, in C++ and with CMake. It runs its own test and ends with `PASS` |
@@ -83,7 +104,7 @@ network  1 package(s) of 1,000,000,000 gas
 | `make -C ports/doom video` | DOOM. Its data comes in the [CoreVM 0.2.0 release](https://github.com/paritytech/polkajam-releases/releases/tag/v0.2.0): unpack it and add `JAM_TOOLS=/path/to/release` |
 | `make -C ports/bitcoin run` | A [Bitcoin node](ports/bitcoin/README.md) that validates historical blocks, offline |
 
-Zork, for example, goes like this:
+Zork goes like this:
 
 ```
 West of House

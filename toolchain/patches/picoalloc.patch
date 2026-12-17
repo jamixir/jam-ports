@@ -1,0 +1,26 @@
+diff --git a/src/env/corevm.rs b/src/env/corevm.rs
+--- a/src/env/corevm.rs
++++ b/src/env/corevm.rs
+@@ -9,6 +9,11 @@ extern "C" {
+     pub fn free(address: u64, size: u64);
+ }
+ 
++extern "C" {
++    // drivers/jam/heap.c
++    fn jam_heap_until(size: u64) -> bool;
++}
++
+ impl<const SIZE: usize> Env for System<SIZE> {
+     #[inline]
+     fn total_space(&self) -> Size {
+@@ -23,8 +28,8 @@ impl<const SIZE: usize> Env for System<SIZE> {
+     }
+ 
+     #[inline]
+-    unsafe fn expand_memory_until(&mut self, _base: *mut u8, _size: Size) -> bool {
+-        true
++    unsafe fn expand_memory_until(&mut self, _base: *mut u8, size: Size) -> bool {
++        unsafe { jam_heap_until(u64::from(size.bytes())) }
+     }
+ 
+     #[inline]
