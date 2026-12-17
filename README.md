@@ -96,10 +96,6 @@ Opening the small mailbox reveals a leaflet.
 
 All but Bitcoin are built from the original source, with no change.
 
-To watch Game Boy on [six local JAM validators](docs/guide.md#6-a-jam-network-on-your-machine),
-run `tests/network.sh --watch gameboy` with the network stopped. Open the [monitor](http://127.0.0.1:4173),
-select the VM and press **Ctrl+C** in the terminal when you finish. The [safety limits](docs/node-tests.md#resource-controls-and-recovery) still apply.
-
 ## Port your own program
 
 A port is a `Makefile` that says where the source is and how it is built. It can live in your own repository:
