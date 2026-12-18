@@ -1,0 +1,44 @@
+#!/bin/bash
+# Runs a Go program on the PVM: on this machine, or on the local JAM network. TinyGo builds it for WebAssembly
+# (WASI), and bin/jam-wasm runs that.
+#
+#   jam-go [OPTIONS] DIR|FILE.go [ARGS...]
+#
+#   --network      on the network that bin/jam-net up started, and prints what the chain accepted
+#   --with PATH    another file or directory that it needs. Can be repeated. On a network, everything in it becomes public
+#   --gc           build it with Go's own compiler, not TinyGo: all of Go's library, at about 10 times the gas
+#
+# It needs TinyGo (or Go 1.21 or later for --gc) on this machine: https://tinygo.org/getting-started/install
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+usage() { sed -n '2,12p' "$0" | cut -c3- >&2; exit 2; }
+fail() { echo "jam-go: $*" >&2; exit 1; }
+
+options=() compiler=tinygo
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--network) options+=("$1"); shift ;;
+	--with) [ $# -gt 1 ] || usage; options+=("$1" "$2"); shift 2 ;;
+	--gc) compiler=go; shift ;;
+	--) shift; break ;;
+	-*) usage ;;
+	*) break ;;
+	esac
+done
+[ $# -gt 0 ] || usage
+source=$1; shift
+[ -e "$source" ] || fail "$source is not there"
+command -v "$compiler" >/dev/null || fail "it needs $compiler: https://tinygo.org/getting-started/install"
+
+# A directory is a package (with its go.mod); a file is a program on its own
+if [ -d "$source" ]; then dir=$source target=. name=$(basename "$(cd "$source" && pwd)")
+else dir=$(dirname "$source") target=$(basename "$source") name=$(basename "$source" .go); fi
+mkdir -p "$root/build/go"
+wasm="$root/build/go/$name.wasm"
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false"
+if [ "$compiler" = tinygo ]; then
+	(cd "$dir" && tinygo build -target=wasip1 -opt=2 -o "$wasm" "$target") || fail "TinyGo did not build it"
+else
+	(cd "$dir" && GOOS=wasip1 GOARCH=wasm go build -trimpath -o "$wasm" "$target") || fail "Go did not build it"
+fi
+exec "$root/bin/jam-wasm" ${options[@]+"${options[@]}"} "$wasm" "$@"

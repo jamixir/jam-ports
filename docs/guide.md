@@ -331,6 +331,7 @@ These 24-second runs are from before the last driver fixes, except the Game Boy'
 | ripgrep | Rust, with threads and its own C allocator, over a directory | yes |
 | JavaScript | Scripts with files, timers and their own modules, in one package and in several | yes |
 | Elixir | Processes, a GenServer, and a tour of the language that went on for five packages | yes |
+| Go | Goroutines, files and a timer, built with TinyGo, through WebAssembly | yes |
 | LevelDB | C++, CMake, threads and files, with its own test | yes |
 
 LevelDB is also how the drivers were tried. Of its 30 test programs, unchanged, 27 pass whole on this machine
@@ -407,6 +408,44 @@ start get AtomVM's default. Give one that builds large data the same heap with
 `:erlang.spawn_opt(fun, [{:atomvm_heap_growth, :fibonacci}])`.
 
 To repeat the checks, run `tests/elixir.sh`.
+
+### Go and WebAssembly
+
+`bin/jam-wasm` runs a program for WebAssembly with WASI (preview 1). [wasm2c](https://github.com/WebAssembly/wabt) 1.0.42 translates
+it to C, and the kit builds that as any other program, once: the result stays in `build/wasm`. `bin/jam-go` builds a Go program for
+it with [TinyGo](https://tinygo.org), or with Go's own compiler with `--gc`.
+
+```sh
+bin/jam-go FILE.go|DIRECTORY ARGS...           # on this machine, and says what it costs
+bin/jam-go --with data.txt FILE.go             # with files that it reads
+bin/jam-go --network FILE.go ARGS...           # on the local network
+bin/jam-go --gc FILE.go                        # with Go's compiler: its whole library, at more gas
+bin/jam-wasm FILE.wasm ARGS...                 # any program for wasm32-wasi
+```
+
+| | |
+|---|---|
+| **Works** | Of WASI: arguments, the environment, clocks, random numbers (the same in every run), files and directories in `/`, sleeping. Of Go: goroutines, channels, mutexes, `select` with timers, maps, generics, `defer` and `recover`, `math/big`, `encoding/json`, `regexp`, `crypto/sha256`, `os` files |
+| **Does not** | The network, other processes, imports from outside WASI (`jam-wasm` refuses them). With TinyGo, `int` has 32 bits. With `--gc`, a program as large as the tour (5.7 MB of WebAssembly) does not link: `jam-link` stops with `the code layout did not reach a steady state` |
+
+The 38 checks of [`tests/go/tour.go`](../tests/go/tour.go) print on the PVM what TinyGo prints on this machine. A panic prints its message
+and ends the program. The WASI of the kit is in [`drivers/wasm`](../drivers/wasm), and so is how wasm2c is set up for the PVM: memory
+from `malloc` with a check of the bounds of each access, and no count of the depth of each call, which made calls 4 times as expensive.
+
+What it costs depends on the compiler that made the WebAssembly, not on the way to the PVM:
+
+| | Gas | Against C |
+|---|---|---|
+| `fib(27)` in C | 28.9 million | 1 |
+| The same C, through WebAssembly | 29.1 million | 1.01 |
+| Sorting 100,000 numbers in C, through WebAssembly | 350 million, against 213 | 1.6, from the bounds checks |
+| `fib(27)` in Go, with TinyGo | 39.7 million, and 1.2 to start | 1.4 |
+| `fib(27)` in Go, with `--gc` | 455 million, and 10.5 to start | 16 |
+
+Go's compiler keeps its own stack in memory, to be able to stop any goroutine, and its programs are larger: the demo is 5.5 MB with
+it and 842 KB with TinyGo (the network takes files of 6 MB at most). Its build takes about 40 seconds, TinyGo's a few.
+
+To repeat the checks, run `tests/go.sh`, with TinyGo and Go 1.21 or later.
 
 ### Rust
 

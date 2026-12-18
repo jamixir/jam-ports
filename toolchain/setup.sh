@@ -241,6 +241,33 @@ step_drivers() {
 	cp "$root/drivers/jam/jam.h" "$sysroot/include/"
 }
 
+# WebAssembly: wasm2c of WABT turns a program into C. Its runtime and drivers/wasm, the WASI that programs use,
+# become libwasm.a; bin/jam-wasm adds the program's own C.
+step_wasm() {
+	local platform asset sum_var objects file
+	platform="$(uname -s)_$(uname -m)"
+	case "$platform" in
+	Darwin_arm64) asset=macos-arm64 ;;
+	Linux_x86_64) asset=linux-x64 ;;
+	*) echo "There is no wasm2c release for $platform: bin/jam-wasm and bin/jam-go will not work" >&2; return ;;
+	esac
+	sum_var="WABT_SHA256_$platform"
+	unpack "https://github.com/WebAssembly/wabt/releases/download/$WABT_VERSION/wabt-$WABT_VERSION-$asset.tar.gz" \
+		"${!sum_var}" "$tc/wabt"
+	say "WebAssembly runtime (wasm2c $WABT_VERSION)"
+	objects="$root/build/wasm-runtime"
+	rm -rf "$objects" && mkdir -p "$objects" "$sysroot/include/wasm"
+	cp "$tc/wabt/include/"*.h "$tc/wabt/share/wabt/wasm2c/"*.h "$tc/wabt/share/wabt/wasm2c/"*.inc "$root/drivers/wasm/"*.h \
+		"$sysroot/include/wasm/"
+	for file in "$tc/wabt/share/wabt/wasm2c/wasm-rt-impl.c" "$tc/wabt/share/wabt/wasm2c/wasm-rt-mem-impl.c" \
+		"$root/drivers/wasm/wasi.c"; do
+		"$sysroot/bin/jam-cc" -O2 -I"$sysroot/include/wasm" -include jam-wasm.h -c "$file" -o "$objects/$(basename "$file" .c).o"
+	done
+	rm -f "$sysroot/lib/libwasm.a"
+	llvm-ar rc "$sysroot/lib/libwasm.a" "$objects"/*.o
+	cp "$root/drivers/wasm/main.c" "$sysroot/include/wasm/"
+}
+
 # Downloads a .tar.gz, checks it and unpacks it into a new directory
 unpack() {
 	local url="$1" sum="$2" directory="$3" archive="$downloads/${1##*/}"
@@ -328,6 +355,6 @@ step_cxx() {
 	llvm-ar r "$sysroot/lib/libc++abi.a" "$build/exceptions.o"
 }
 
-if [ $# -eq 0 ]; then set -- llvm sources tools wrappers malloc libc drivers cxx sdl2 mixer; fi
+if [ $# -eq 0 ]; then set -- llvm sources tools wrappers malloc libc drivers cxx sdl2 mixer wasm; fi
 for step in "$@"; do "step_$step"; done
 say "toolchain ready in $sysroot"

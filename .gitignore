@@ -5,6 +5,7 @@
 /toolchain/sdl2/
 /toolchain/sdl2_mixer/
 /toolchain/cxx/
+/toolchain/wabt/
 /sysroot/
 /build/
 /ports/*/data/

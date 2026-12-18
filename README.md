@@ -2,7 +2,7 @@
 
 **Bring a program that already exists, change as little as possible, and run it on [JAM](https://graypaper.com).**
 
-jam-ports is a toolkit for C, C++, Rust, JavaScript and Elixir. It has a compiler, the languages' libraries, SDL2, and drivers that give a program what
+jam-ports is a toolkit for C, C++, Rust, Go, JavaScript and Elixir. It has a compiler, the languages' libraries, SDL2, and drivers that give a program what
 it expects to find in an operating system: files, a clock, threads, a screen, sound and a keyboard. It also runs the result on
 your machine, with no network, and says what it would cost on one.
 
@@ -19,7 +19,7 @@ test network, with 1 billion gas in each package, games run at [9% to 33% of it]
 | | |
 |---|---|
 | **Your machine** | macOS on Apple silicon. Linux x86-64 is not tested, and [needs a PVM library](#run-on-your-own-pvm) to run programs |
-| **Languages** | C, C++, [Rust](docs/guide.md#rust) and [Elixir](docs/guide.md#elixir), and scripts in [JavaScript](docs/guide.md#javascript) and Lua |
+| **Languages** | C, C++, [Rust](docs/guide.md#rust), [Go](docs/guide.md#go-and-webassembly) and [Elixir](docs/guide.md#elixir), and scripts in [JavaScript](docs/guide.md#javascript) and Lua. Programs for [WebAssembly](docs/guide.md#go-and-webassembly) with WASI |
 | **Programs** | For the terminal, or with SDL2 |
 | **Not possible** | Network connections, other processes, OpenGL, more than 11.8 MB of memory in use. A C++ `throw` ends the program |
 
@@ -117,6 +117,23 @@ bin/jam-elixir --network hello.ex one two        # on the JAM network that bin/j
 
 It runs on [AtomVM](https://github.com/atomvm/AtomVM), with the standard library of your Elixir. [What works](docs/guide.md#elixir).
 
+## Run a Go program
+
+With [TinyGo](https://tinygo.org/getting-started/install) on your machine:
+
+```sh
+bin/jam-go ports/go/demo.go one two              # on the PVM of this machine
+bin/jam-go --network ports/go/demo.go one two    # on the JAM network that bin/jam-net up started
+```
+
+```
+Hello from Go, inside the PVM. Arguments: [one two]
+10 goroutines sent their squares, which add up to 385
+```
+
+TinyGo makes WebAssembly, and `bin/jam-wasm` runs any program for WebAssembly with WASI, from Go or another language.
+[What works](docs/guide.md#go-and-webassembly).
+
 ## Run a Rust program
 
 In the directory of a program, with its `Cargo.toml`, use `jam-cargo` in place of `cargo`:
@@ -136,6 +153,7 @@ It is the Rust that you know, with the standard library and the packages of crat
 | `make -C ports/zork run` | Zork, a text adventure. Type `open mailbox`, then `read leaflet` |
 | `make -C ports/javascript run` | JavaScript, with the QuickJS-ng engine |
 | `bin/jam-elixir ports/elixir/demo.ex` | Elixir, with processes and a GenServer, on the AtomVM virtual machine |
+| `bin/jam-go ports/go/demo.go` | Go, with goroutines, files and a timer, through WebAssembly |
 | `make -C ports/ripgrep run` | ripgrep, in Rust, searches a directory with several threads |
 | `make -C ports/lua run` | The Lua interpreter, with a script |
 | `make -C ports/sqlite run` | SQLite makes a database and queries it |
@@ -250,7 +268,8 @@ Programs and libraries that are downloaded keep their own licences. Each `ports/
 changes. The kit builds on [polkaports](https://github.com/paritytech/polkaports) (Apache-2.0): setup downloads its musl for CoreVM
 and its compiler settings, and `jam-run` uses its `polkakernel` crate. `malloc` is [picoalloc](https://github.com/koute/picoalloc).
 `bin/jam-elixir` puts in each program [AtomVM](https://github.com/atomvm/AtomVM) (Apache-2.0 or LGPL-2.1) and modules of the Elixir and
-Erlang/OTP on your machine (Apache-2.0).
+Erlang/OTP on your machine (Apache-2.0). `bin/jam-wasm` puts in each program the runtime of [wasm2c](https://github.com/WebAssembly/wabt)
+(Apache-2.0), which setup downloads, and a program from Go keeps the licence of its compiler's library (BSD-3-Clause).
 
 The pictures show Tobu Tobu Girl, by Tangram Games ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Tyrian, and the
 shareware episode of DOOM. They belong to their owners.

@@ -1,0 +1,92 @@
+#!/bin/bash
+# Runs a WebAssembly program for WASI on the PVM: on this machine, or on the local JAM network.
+#
+#   jam-wasm [OPTIONS] FILE.wasm [ARGS...]
+#
+#   --network      on the network that bin/jam-net up started, and prints what the chain accepted
+#   --with PATH    another file or directory that it needs. Can be repeated. On a network, everything in it becomes public
+#
+# wasm2c translates the program to C, and the kit builds that as any other program, once. It sees its files in /.
+# JAM_RUN has more options for jam-run, such as JAM_RUN="--refine-gas 5e9 --packages"
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+sysroot="$root/sysroot"
+wabt="$root/toolchain/wabt/bin"
+usage() { sed -n '2,10p' "$0" | cut -c3- >&2; exit 2; }
+fail() { echo "jam-wasm: $*" >&2; exit 1; }
+
+network=0 with=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--network) network=1; shift ;;
+	--with) [ $# -gt 1 ] || usage; with+=("$2"); shift 2 ;;
+	--) shift; break ;;
+	-*) usage ;;
+	*) break ;;
+	esac
+done
+[ $# -gt 0 ] || usage
+wasm=$1; shift
+[ -f "$wasm" ] || fail "$wasm is not a file"
+[ -x "$wabt/wasm2c" ] && [ -f "$sysroot/lib/libwasm.a" ] || fail "WebAssembly is not set up: run toolchain/setup.sh wasm"
+if [ "$network" = 1 ]; then "$root/bin/jam-watch" check || fail "start the network with bin/jam-net up"; fi
+
+# Only WASI is here to answer its imports, and it starts at _start with its memory exported
+"$wabt/wasm-validate" "$wasm" 2>/dev/null || fail "$wasm is not a valid WebAssembly program"
+imports=$("$wabt/wasm-objdump" -x -j Import "$wasm" 2>/dev/null || true)
+exports=$("$wabt/wasm-objdump" -x -j Export "$wasm" 2>/dev/null || true)
+for module in $(printf '%s\n' "$imports" | sed -n 's/.* <- \([^.]*\)\..*/\1/p' | sort -u); do
+	[ "$module" = wasi_snapshot_preview1 ] || fail "it imports from $module, and only WASI (wasi_snapshot_preview1) is here"
+done
+printf '%s\n' "$exports" | grep -q '"_start"' || fail "it has no _start: build it as a WASI command"
+printf '%s\n' "$exports" | grep -q '"memory"' || fail "it does not export its memory"
+
+# Built once for each program and each version of the kit's WebAssembly runtime
+name=$(basename "$wasm" .wasm)
+key=$( (shasum -a 256 <"$wasm"; cat "$0" "$sysroot/lib/libwasm.a" "$sysroot/include/wasm/main.c" "$sysroot/bin/jam-link") |
+	shasum -a 256 | cut -c1-16)
+out="$root/build/wasm/$name-$key"
+program="$out/$name.corevm"
+if [ ! -f "$program" ]; then
+	work=$(mktemp -d "$root/build/jam-wasm.XXXXXX")
+	trap 'rm -rf "$work"' EXIT
+	# Large programs are split so that their parts compile side by side
+	parts=1
+	[ "$(wc -c <"$wasm")" -lt 262144 ] || parts=8
+	"$wabt/wasm2c" "$wasm" --module-name program --num-outputs "$parts" -o "$work/program.c" 2>"$work/wasm2c.log" ||
+		{ cat "$work/wasm2c.log" >&2; fail "wasm2c could not translate it"; }
+	flags=(-O2 -flto -I"$sysroot/include/wasm" -I"$work" -include jam-wasm.h)
+	pids=()
+	for file in "$work"/program*.c "$sysroot/include/wasm/main.c"; do
+		"$sysroot/bin/jam-cc" "${flags[@]}" -c "$file" -o "$work/$(basename "$file" .c).o" 2>>"$work/build.log" & pids+=($!)
+	done
+	for pid in "${pids[@]}"; do wait "$pid" || { tail "$work/build.log" >&2; fail "its C did not compile"; }; done
+	"$sysroot/bin/jam-cc" -O2 -flto "$work"/*.o -lwasm -o "$work/$name.elf" 2>>"$work/build.log" ||
+		{ tail "$work/build.log" >&2; fail "it did not link"; }
+	# The linker goes deep into the large functions of some programs
+	ulimit -s 65520 2>/dev/null || true
+	"$sysroot/bin/jam-link" "$work/$name.elf" --stack 1048576 --name "$name" -o "$work/$name.corevm" >>"$work/build.log" 2>&1 ||
+		{ tail "$work/build.log" >&2; fail "jam-link could not make it a program for JAM"; }
+	mkdir -p "$out"
+	mv "$work/$name.corevm" "$program"
+fi
+
+# What the program sees as its disk
+files=$(mktemp -d "$root/build/jam-wasm-files.XXXXXX")
+trap 'rm -rf "$files" ${work:+"$work"}' EXIT
+for path in ${with[@]+"${with[@]}"}; do
+	[ -e "$path" ] || fail "$path is not there"
+	base=$(basename "$(cd "$(dirname "$path")" && pwd)/$(basename "$path")")
+	case "$base" in . | .. | /) fail "--with needs the name of a file or directory, not $path" ;; esac
+	[ ! -e "$files/$base" ] || fail "there are two files with the name $base"
+	cp -RL "$path" "$files/$base"
+done
+
+# The memory that malloc can give, as in the other ports
+heap=10485760
+if [ "$network" = 0 ]; then
+	# shellcheck disable=SC2086
+	"$sysroot/bin/jam-run" --root "$files" --env "JAM_HEAP=$heap" ${JAM_RUN:-} "$program" "$name" "$@"
+	exit
+fi
+"$root/bin/jam-deploy" "$program" --root "$files" --env "JAM_HEAP=$heap" -- "$name" "$@"
