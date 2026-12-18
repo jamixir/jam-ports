@@ -32,7 +32,8 @@ You need about 3 GB of disk, and:
 - the command-line developer tools: `xcode-select --install`
 - [Rust, with rustup](https://rustup.rs), and its source: `rustup component add rust-src`
 - CMake: `brew install cmake`
-- optional: `brew install ffmpeg` to record videos, and Python 3 for some tests
+- optional: `brew install ffmpeg` to record videos, Python 3 for `--network` and some tests, [Elixir](https://elixir-lang.org/install.html)
+  for `bin/jam-elixir`, and [TinyGo](https://tinygo.org/getting-started/install) for `bin/jam-go`
 
 ```sh
 git clone https://github.com/jamixir/jam-ports.git    # to a path without spaces
@@ -129,6 +130,9 @@ bin/jam-go --network ports/go/demo.go one two    # on the JAM network that bin/j
 ```
 Hello from Go, inside the PVM. Arguments: [one two]
 10 goroutines sent their squares, which add up to 385
+10 different words, "the" 3 times, first "and"
+the file says: written by Go, inside the PVM
+slept 250ms
 ```
 
 TinyGo makes WebAssembly, and `bin/jam-wasm` runs any program for WebAssembly with WASI, from Go or another language.
@@ -174,7 +178,8 @@ There is a small mailbox here.
 Opening the small mailbox reveals a leaflet.
 ```
 
-All but Bitcoin are built from the original source, with no change.
+All but Bitcoin are built from the original source, with no change. For Elixir, the kit adds a few functions to AtomVM's
+library in Erlang, in `drivers/elixir`.
 
 To watch Game Boy on [six local JAM validators](docs/guide.md#6-a-jam-network-on-your-machine),
 run `tests/network.sh --watch gameboy` with the network stopped. Open the [monitor](http://127.0.0.1:4173),
@@ -247,13 +252,16 @@ tests/run.sh                                # compares what programs print on yo
 ## Help and contributions
 
 Open an [issue](https://github.com/jamixir/jam-ports/issues). For a program that does not work, send its `Makefile` and the
-output of `make profile`. Before a pull request, run `tests/run.sh` and read [how to change the kit](docs/design.md#to-change-it).
+output of `make profile`. Before a pull request, run `tests/run.sh` and the test of the language that you changed
+(`tests/javascript.sh`, `tests/rust.sh`, `tests/elixir.sh`, `tests/go.sh`), and read [how to change the kit](docs/design.md#to-change-it).
 
 ## Security
 
 - `jam-run` gives a program only the files of its `--root` directory, read-only, and writes only in its `--out` directory. Still, try
   programs of people you do not trust on a machine without secrets: no audit finds everything.
 - A port's `Makefile` runs commands on your machine, and a library in `JAM_PVM` has all your permissions. Use only those you trust.
+- Building a program runs some of its code on your machine: the build scripts and macros of Rust, the macros of Elixir.
+  Build only programs that you trust.
 - A program's text goes to your terminal as it is, with its control codes.
 - `bin/jam-net` is for a [trusted network](docs/guide.md#6-a-jam-network-on-your-machine) only.
 
@@ -267,9 +275,11 @@ programs that you build with it can have any licence, and `jam-run` can be used 
 Programs and libraries that are downloaded keep their own licences. Each `ports/*/*.patch` has the licence of the program it
 changes. The kit builds on [polkaports](https://github.com/paritytech/polkaports) (Apache-2.0): setup downloads its musl for CoreVM
 and its compiler settings, and `jam-run` uses its `polkakernel` crate. `malloc` is [picoalloc](https://github.com/koute/picoalloc).
-`bin/jam-elixir` puts in each program [AtomVM](https://github.com/atomvm/AtomVM) (Apache-2.0 or LGPL-2.1) and modules of the Elixir and
+`bin/jam-js` puts in each program [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT), and a program from `bin/jam-cargo` the
+standard library of Rust (MIT or Apache-2.0). `bin/jam-elixir` puts in each program [AtomVM](https://github.com/atomvm/AtomVM) (Apache-2.0 or LGPL-2.1) and modules of the Elixir and
 Erlang/OTP on your machine (Apache-2.0). `bin/jam-wasm` puts in each program the runtime of [wasm2c](https://github.com/WebAssembly/wabt)
-(Apache-2.0), which setup downloads, and a program from Go keeps the licence of its compiler's library (BSD-3-Clause).
+(Apache-2.0), which setup downloads. A program from Go keeps the licences of its compiler's library: Go's (BSD-3-Clause), or
+TinyGo's with the C library of WASI that it includes.
 
 The pictures show Tobu Tobu Girl, by Tangram Games ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Tyrian, and the
 shareware episode of DOOM. They belong to their owners.

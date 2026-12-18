@@ -33,7 +33,7 @@ distinguish a failed assertion from a normal halt.
    Merkle roots and the proof-of-work target for this range.
 
 For local console input, run `make -C ports/bitcoin run ARGS=--console`. On the network, set
-[the input key](../../docs/guide.md) before deploying with `ARGS=--console`. Enter `getblockcount`,
+[the input key](../../docs/guide.md#playing-live) before deploying with `ARGS=--console`. Enter `getblockcount`,
 `getbestblockhash`, `submitblock HEX` or `stop`. One line carries one block of up to 64 KiB.
 The console limits apply to this demonstration. Large modern blocks and an unrestricted chain do not fit
 the guest budget. Guest files survive a database reopen inside the VM and disappear when the VM is discarded.

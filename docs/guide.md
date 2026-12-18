@@ -1,7 +1,8 @@
-# Running a C or C++ program on JAM
+# Running a program on JAM
 
-For games (DOOM, Tyrian, a Game Boy) and for programs of the terminal (Zork, Lua, SQLite).
-All the examples here are built **without changing their source code**.
+For games (DOOM, Tyrian, a Game Boy) and for programs of the terminal (Zork, Lua, SQLite), in C and C++. Programs in
+[JavaScript](#javascript), [Elixir](#elixir), [Go and WebAssembly](#go-and-webassembly) and [Rust](#rust) have their own
+sections. All the examples here are built **without changing their source code**.
 
 ## 1. What happens, in one picture
 
@@ -35,6 +36,9 @@ wakes up in the next one, exactly where it stopped.
 | **System call** | How a program asks the system for something: open a file, read the clock, start a thread. |
 | **Driver** | Here, the code that answers those requests inside JAM. The drivers are in `drivers/`. |
 | **SDL2** | The library that most games in C use for picture, sound and keyboard. |
+| **BEAM** | The virtual machine of Erlang and Elixir. On JAM, AtomVM plays its part. |
+| **WebAssembly** | A format of programs that many languages can produce. The kit turns it into C. |
+| **WASI** | What a WebAssembly program asks of its system: files, a clock, its arguments. |
 
 ## 3. Will my program work?
 
@@ -47,6 +51,7 @@ wakes up in the next one, exactly where it stopped.
 | More than 11.8 MB of memory | No. With `HEAP` in its Makefile, `malloc` fails before that, and the program can say so |
 | `pipe` and `socketpair` | Yes, between threads |
 | Network sockets, other processes, OpenGL, libraries loaded while it runs | No |
+| Rust, JavaScript, Elixir, Go, WebAssembly | Yes, with what each [section](#10-what-runs-today) says |
 
 Network sockets will never work. Every validator has to repeat the run and get the same result, so a program cannot
 talk to the outside while it runs.
@@ -306,7 +311,8 @@ make -C ports/tyrian SECONDS=24 PATCHED=1 AUDIO=12000 tune
 
 ### Monitored network tests
 
-`tests/network.sh` checks seven programs with six live Jamixir nodes. The
+`tests/network.sh` checks seven programs with six live Jamixir nodes, and also JavaScript, ripgrep or Bitcoin when it names
+them. JavaScript, Elixir and Go were seen with the `--network` option of their commands. The
 [results](node-tests.md) distinguish guest output, builder outcomes and agreement on a new finalized block.
 The separate [Bitcoin node](../ports/bitcoin/README.md) exercises Mako’s chain and database code in the guest.
 
@@ -363,7 +369,7 @@ The options go before the file: what comes after it is for the script. It sees o
 The part of Node.js is in [`_jam.js`](../ports/javascript/files/_jam.js), a file of this kit. It is small, so a package written for Node.js
 often needs something else. A bundler can put a program with its packages in one file.
 
-A small script takes 70 to 100 million gas, a tenth of a package. `fib(25)` takes about 700 million: the engine is an interpreter, inside the
+A small script takes 70 to 100 million gas, a tenth of a package. `fib(25)` takes about 800 million, with its start: the engine is an interpreter, inside the
 PVM. A longer script goes on in the next package, with all its state. Without memory it ends with `out of memory`.
 
 Of 92 test scripts of the engine, 91 do here the same as on a Mac. The other one opens processes. To repeat the basic checks,
@@ -386,7 +392,7 @@ compiled with it. An error prints as in `elixir`, with the file and the line, an
 
 | | |
 |---|---|
-| **Works** | The language, processes with links and monitors, `GenServer`, `Agent`, `Task`, ETS, `Enum`, `Stream`, `String` with Unicode, maps, structs, protocols, exceptions, `File`, `System.argv()`, `JSON` |
+| **Works** | The language, processes with links and monitors, `GenServer`, `Agent`, `Task`, ETS, `Enum`, `Stream`, `String` with Unicode, maps, structs, protocols, exceptions, `File`, `System.argv()`, `JSON` (Elixir 1.18 or later) |
 | **Does not** | Integers of more than 256 bits (`:overflow`), `Regex`, `:crypto`, random numbers without a seed (`Enum.random`), `Float.round` before Elixir 1.20, the network, other programs, distribution, new code while it runs |
 
 Of the 72 checks of [`tests/elixir/tour.ex`](../tests/elixir/tour.ex), 68 print the same here as on the BEAM, with Elixir 1.20. The other
@@ -442,8 +448,8 @@ What it costs depends on the compiler that made the WebAssembly, not on the way 
 | `fib(27)` in Go, with TinyGo | 39.7 million, and 1.2 to start | 1.4 |
 | `fib(27)` in Go, with `--gc` | 455 million, and 10.5 to start | 16 |
 
-Go's compiler keeps its own stack in memory, to be able to stop any goroutine, and its programs are larger: the demo is 5.5 MB with
-it and 842 KB with TinyGo (the network takes files of 6 MB at most). Its build takes about 40 seconds, TinyGo's a few.
+Go's compiler keeps its own stack in memory, to be able to stop any goroutine, and its programs are larger: its `.corevm` of the demo is 5.3 MB, and
+1.0 MB with TinyGo (the network takes files of 6 MB at most). Its build takes about 40 seconds, TinyGo's a few.
 
 To repeat the checks, run `tests/go.sh`, with TinyGo and Go 1.21 or later.
 
@@ -505,3 +511,5 @@ See [review results and remaining limitations](known-issues.md) for the regressi
 - Files that stay after the program ends.
 - MIDI music.
 - The `unlikely` hint from C, which would make rare branches cheaper.
+- Deploying the programs of `bin/jam-js`, `bin/jam-elixir` and `bin/jam-go` on [another network](#any-network): they make the
+  files that a program sees in a temporary directory, for the network of `bin/jam-net`.

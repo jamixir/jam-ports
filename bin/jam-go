@@ -28,7 +28,8 @@ done
 [ $# -gt 0 ] || usage
 source=$1; shift
 [ -e "$source" ] || fail "$source is not there"
-command -v "$compiler" >/dev/null || fail "it needs $compiler: https://tinygo.org/getting-started/install"
+if [ "$compiler" = tinygo ]; then site=https://tinygo.org/getting-started/install; else site=https://go.dev/dl; fi
+command -v "$compiler" >/dev/null || fail "it needs $compiler: $site"
 
 # A directory is a package (with its go.mod); a file is a program on its own
 if [ -d "$source" ]; then dir=$source target=. name=$(basename "$(cd "$source" && pwd)")

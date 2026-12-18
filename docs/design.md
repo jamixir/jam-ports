@@ -35,11 +35,16 @@ Read in this order: `port.mk` and `ports/lua/Makefile`, then `syscall.c`, `clock
 | A C++ `throw` ends the program | Nothing in the PVM program can unwind the stack yet |
 | Our own `jam-link` | The linker library refuses loads from address 0, weak symbols and cycle counters, which normal programs have |
 | `jam-run` loads its PVM when it starts, through JIP-9 | By default it is that of a Jamixir node, so gas is the same. Any other can take its place |
+| Elixir runs on AtomVM, with the standard library of the Elixir on your machine | A small VM in C that builds unchanged, and Elixir's own modules behave as on the BEAM. The price: an interpreter, about 100 times the gas of C |
+| WebAssembly becomes C with wasm2c, not an interpreter | Compiled, it costs 1 to 1.6 times C. Each memory access checks its bounds, and the depth of calls is not counted: a stack overflow ends the program |
 
 ## To change it
 
-- After a change in `drivers/`, run `toolchain/setup.sh drivers`. After one in `tools/`, `toolchain/setup.sh tools`.
-- `tests/run.sh` has to pass. It compares what each test prints in the PVM and on your machine. A bug that is fixed gets a
+- After a change in `drivers/jam`, run `toolchain/setup.sh drivers`; in `drivers/sdl2`, `toolchain/setup.sh sdl2`; in `drivers/cxx`,
+  `toolchain/setup.sh cxx`; in `drivers/wasm`, `toolchain/setup.sh wasm`. `bin/jam-elixir` rebuilds what changes in `drivers/elixir`.
+  After a change in `tools/`, `toolchain/setup.sh tools`.
+- `tests/run.sh` has to pass, and the test of the language that you changed: `tests/javascript.sh`, `tests/rust.sh`,
+  `tests/elixir.sh` or `tests/go.sh`. They compare what each test prints in the PVM and on your machine. A bug that is fixed gets a
   small program in `tests/known-issues` and a line in `tests/regressions.sh`.
 - **Clean room.** The PVM behind this kit belongs to an independent JAM implementation. Do not copy code here from another
   implementation of JAM or of its PVM.

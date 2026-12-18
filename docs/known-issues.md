@@ -2,8 +2,9 @@
 
 What was found and fixed in the drivers and tools, with the test that covers it, and what is still limited.
 Run `tests/run.sh` from the repository root after installing the toolchain. It runs the original
-comparisons, [guest regressions](../tests/regressions.sh) and [offline build tests](../tests/build.sh).
-Each run gets a separate directory under `build/tests/`. The optional SQLite and media tests are described below.
+comparisons, [guest regressions](../tests/regressions.sh), [offline build tests](../tests/build.sh), the
+[PVM checks](../tests/pvm.sh) and the [security checks](../tests/security.sh). Each run gets a separate directory under
+`build/tests/`. The optional tests, of SQLite, media and each language, are described below.
 
 ## Fixed, with a test
 
@@ -54,6 +55,8 @@ tests/sqlite.sh       # Python 3 with sqlite3
 tests/media.sh        # Python 3, ffmpeg and ffprobe
 tests/rust.sh         # bin/jam-cargo and ripgrep, compared with this machine
 tests/javascript.sh   # the engine, bin/jam-js and the engine's own tests
+tests/elixir.sh       # bin/jam-elixir and a tour of Elixir, compared with the BEAM; needs Elixir
+tests/go.sh           # bin/jam-go, bin/jam-wasm and a tour of Go, compared with this machine; needs TinyGo and Go 1.21+
 ```
 
 The SQLite fixture exits partway through an update after verifying that uncommitted changes reached disk.
@@ -75,3 +78,6 @@ The recording tests decode the MP4s and check colors, frame integrity, timing an
 - **Model.** The cost constants are empirical for CoreVM 0.2.0. The five-billion-gas setting and the complete
   tuning sweeps are local predictions. Live runs use the release’s one-billion-gas budget. The complete upstream LevelDB suite has
   known process and scheduling limitations. Of its 30 test programs, 27 pass whole in `jam-run`.
+- **Languages.** Elixir on AtomVM has no integers of more than 256 bits, no `Regex` and no `:crypto`. A Go program built with
+  `bin/jam-go --gc` as large as `tests/go/tour.go` does not link: `jam-link` stops with `the code layout did not reach a steady
+  state`. TinyGo builds it. See [the guide](guide.md#10-what-runs-today) for each language.

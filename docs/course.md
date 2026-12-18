@@ -619,6 +619,8 @@ jamt --rpc "$RPC" vm new --corevm "$JAM_TOOLS/corevm.jam" \
 | DOOM | `ports/doom/data` | `doom -iwad doom1.wad` |
 | Tyrian | `ports/tyrian/data` | `tyrian --data=/` |
 | Bitcoin | None | `bitcoin` or `bitcoin --console` |
+| JavaScript | `ports/javascript/files` | `javascript --std _jam.js demo.js` |
+| ripgrep | `ports/ripgrep/files` | `ripgrep --no-config --line-number --heading jam` |
 
 - Build and run the port locally first to prepare its files. Use `build/NAME/NAME.corevm` in place of SQLite
   in slide 7.20. Omit `--root` for a port with no input directory. Pick one argument list for Lua or Bitcoin.
@@ -716,12 +718,13 @@ tests/network.sh bitcoin
 
 ### 9.6 Did all six nodes finalize the same state?
 ```sh
-# After SQLite halts, use the service ID from deploy
+# After SQLite halts. Deploy shows the service ID in hexadecimal; finality.py takes it in decimal
 run=build/net-runs/current
-python3 tests/finality.py "$run" sqlite 1
+python3 tests/finality.py "$run" sqlite $((16#1))
 tail -1 "$run/consensus.jsonl"
 ```
-- Run this during a manual session, before shutdown. Replace `1` with the service ID. The automated test calls it for you.
+- Run this during a manual session, before shutdown. Replace `1` with the service ID that deploy showed. The automated test
+  calls it for you.
 - **Show** an example with five tips at slot 51 and one at 50. Walk back along parent links to compare the
   same block at 50. In the actual test all six must first advance at least three slots past the highest starting tip.
 - The check compares the six header hashes and nonempty `serviceData` bytes at that block.

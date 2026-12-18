@@ -1,6 +1,8 @@
 #!/bin/bash
-# Builds the guest toolchain into ./sysroot: compiler, linker, libc and the JAM drivers.
+# Builds the guest toolchain into ./sysroot: compiler, linker, libc and the JAM drivers. LLVM and wasm2c are unpacked
+# into toolchain/llvm and toolchain/wabt.
 # Usage: toolchain/setup.sh [step...]   (default: every step, skipping what is already there)
+# Steps: llvm sources tools wrappers malloc libc drivers cxx sdl2 mixer wasm
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,7 +38,7 @@ quiet() {
 
 # Only the tools a guest build needs are unpacked: the full LLVM release takes 7.7 GB.
 step_llvm() {
-	if [ -x "$llvm/bin/clang" ] && [ -x "$llvm/bin/ld.lld" ]; then return; fi
+	if [ -x "$llvm/bin/clang" ] && [ -x "$llvm/bin/ld.lld" ] && [ -x "$llvm/bin/llvm-objcopy" ]; then return; fi
 	local platform asset sum_var sum
 	platform="$(uname -s)_$(uname -m)"
 	case "$platform" in
@@ -50,7 +52,7 @@ step_llvm() {
 	"$root/bin/jam-download" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$asset" "$sum" "$archive"
 	mkdir -p "$llvm"
 	local members=() tool
-	for tool in clang clang-20 clang++ lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objdump llvm-readelf llvm-readobj; do
+	for tool in clang clang-20 clang++ lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-readobj; do
 		members+=("*/bin/$tool")
 	done
 	members+=('*/lib/clang/20/include/*')
@@ -133,7 +135,7 @@ step_wrappers() {
 	local machine='--target=riscv64-unknown-none-elf -march=rv64emac_zbb_xtheadcondmov -mabi=lp64e'
 	wrapper jam-cc "exec \"\$llvm/clang\" --config=\"\$here/clang.cfg\" \"\$@\" $machine"
 	wrapper jam-c++ "exec \"\$llvm/clang++\" --config=\"\$here/\${JAM_CXX_CONFIG:-clang++.cfg}\" \"\$@\" $machine"
-	for name in ar ranlib nm objdump; do wrapper "jam-$name" "exec \"\$llvm/llvm-$name\" \"\$@\""; done
+	for name in ar ranlib nm objcopy objdump; do wrapper "jam-$name" "exec \"\$llvm/llvm-$name\" \"\$@\""; done
 	wrapper sdl2-config 'for option; do case "$option" in
 	--cflags) printf "%s " "-I$here/include/SDL2" ;;
 	--libs | --static-libs) printf "%s " -lSDL2 ;;
