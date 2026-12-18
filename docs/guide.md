@@ -330,6 +330,7 @@ These 24-second runs are from before the last driver fixes, except the Game Boy'
 | SQLite | A database made, filled and queried in one package | yes |
 | ripgrep | Rust, with threads and its own C allocator, over a directory | yes |
 | JavaScript | Scripts with files, timers and their own modules, in one package and in several | yes |
+| Elixir | Processes, a GenServer, and a tour of the language that went on for five packages | yes |
 | LevelDB | C++, CMake, threads and files, with its own test | yes |
 
 LevelDB is also how the drivers were tried. Of its 30 test programs, unchanged, 27 pass whole on this machine
@@ -366,6 +367,46 @@ PVM. A longer script goes on in the next package, with all its state. Without me
 
 Of 92 test scripts of the engine, 91 do here the same as on a Mac. The other one opens processes. To repeat the basic checks,
 run `tests/javascript.sh`.
+
+### Elixir
+
+`bin/jam-elixir` runs an Elixir program on [AtomVM](https://github.com/atomvm/AtomVM) 0.7.0-beta.0, a small virtual machine for Erlang
+and Elixir, with no change to its source. The modules of the standard library come from the Elixir on your machine. It was tested
+with Elixir 1.17 on OTP 26, 1.19 on OTP 28 and 1.20 on OTP 27.
+
+```sh
+bin/jam-elixir FILE.ex ARGS...                          # on this machine, and says what it costs
+bin/jam-elixir --with lib --with data.txt FILE.ex       # with its other modules, and files that it reads
+bin/jam-elixir --network FILE.ex ARGS...                # on the local network
+```
+
+It starts with `main(args)` of the first module in `FILE.ex` that has it, or else with `start()`. The `.ex` files in `--with` are
+compiled with it. An error prints as in `elixir`, with the file and the line, and the program ends with code 1.
+
+| | |
+|---|---|
+| **Works** | The language, processes with links and monitors, `GenServer`, `Agent`, `Task`, ETS, `Enum`, `Stream`, `String` with Unicode, maps, structs, protocols, exceptions, `File`, `System.argv()`, `JSON` |
+| **Does not** | Integers of more than 256 bits (`:overflow`), `Regex`, `:crypto`, random numbers without a seed (`Enum.random`), `Float.round` before Elixir 1.20, the network, other programs, distribution, new code while it runs |
+
+Of the 72 checks of [`tests/elixir/tour.ex`](../tests/elixir/tour.ex), 68 print the same here as on the BEAM, with Elixir 1.20. The other
+four are in the second line of the table. AtomVM lacks parts of OTP that Elixir uses, and [`drivers/elixir`](../drivers/elixir) adds them: `File` on
+AtomVM's files, `gen:start` for `GenServer`, `persistent_term` and some others.
+
+The work costs about 100 times what it costs in C, and a little more than in JavaScript. AtomVM decodes each instruction of the BEAM
+file each time it runs it, so that it needs little memory:
+
+| | C | JavaScript | Elixir |
+|---|---|---|---|
+| Hello | 8 thousand | 74 million | 18 million |
+| `fib(25)`, recursive | 11 million | 793 million | 1,203 million |
+| Squares of 1 to 100,000: map, filter and sum | 9.7 million | 1,711 million | 2,804 million |
+
+The program runs in a process whose heap grows as on the BEAM. With AtomVM's default, the heap grows a few words at a time and
+collects garbage every few allocations: a recursion 50,000 deep took 39 billion gas, and 0.4 billion like this. Processes that you
+start get AtomVM's default. Give one that builds large data the same heap with
+`:erlang.spawn_opt(fun, [{:atomvm_heap_growth, :fibonacci}])`.
+
+To repeat the checks, run `tests/elixir.sh`.
 
 ### Rust
 

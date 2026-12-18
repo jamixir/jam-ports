@@ -2,7 +2,7 @@
 
 **Bring a program that already exists, change as little as possible, and run it on [JAM](https://graypaper.com).**
 
-jam-ports is a toolkit for C, C++, Rust and JavaScript. It has a compiler, the languages' libraries, SDL2, and drivers that give a program what
+jam-ports is a toolkit for C, C++, Rust, JavaScript and Elixir. It has a compiler, the languages' libraries, SDL2, and drivers that give a program what
 it expects to find in an operating system: files, a clock, threads, a screen, sound and a keyboard. It also runs the result on
 your machine, with no network, and says what it would cost on one.
 
@@ -19,7 +19,7 @@ test network, with 1 billion gas in each package, games run at [9% to 33% of it]
 | | |
 |---|---|
 | **Your machine** | macOS on Apple silicon. Linux x86-64 is not tested, and [needs a PVM library](#run-on-your-own-pvm) to run programs |
-| **Languages** | C, C++ and [Rust](docs/guide.md#rust), and scripts in [JavaScript](docs/guide.md#javascript) and Lua |
+| **Languages** | C, C++, [Rust](docs/guide.md#rust) and [Elixir](docs/guide.md#elixir), and scripts in [JavaScript](docs/guide.md#javascript) and Lua |
 | **Programs** | For the terminal, or with SDL2 |
 | **Not possible** | Network connections, other processes, OpenGL, more than 11.8 MB of memory in use. A C++ `throw` ends the program |
 
@@ -90,6 +90,33 @@ bin/jam-js --network hello.js one two        # on the JAM network that bin/jam-n
 With `--network` the text comes from the work packages that the chain accepted, in a minute or two. `--with PATH` adds other files
 and directories that the script needs. [What a script can use](docs/guide.md#javascript).
 
+## Run an Elixir program
+
+With [Elixir](https://elixir-lang.org/install.html) on your machine:
+
+```sh
+cat >hello.ex <<'END'
+defmodule Hello do
+  def main(args) do
+    parent = self()
+    spawn(fn -> send(parent, {:hi, Integer.pow(2, 200)}) end)
+    receive do
+      {:hi, n} -> IO.puts("2^200 = #{n}, from another process. Arguments: #{inspect(args)}")
+    end
+  end
+end
+END
+
+bin/jam-elixir hello.ex one two                  # on the PVM of this machine
+bin/jam-elixir --network hello.ex one two        # on the JAM network that bin/jam-net up started
+```
+
+```
+2^200 = 1606938044258990275541962092341162602522202993782792835301376, from another process. Arguments: ["one", "two"]
+```
+
+It runs on [AtomVM](https://github.com/atomvm/AtomVM), with the standard library of your Elixir. [What works](docs/guide.md#elixir).
+
 ## Run a Rust program
 
 In the directory of a program, with its `Cargo.toml`, use `jam-cargo` in place of `cargo`:
@@ -108,6 +135,7 @@ It is the Rust that you know, with the standard library and the packages of crat
 |---|---|
 | `make -C ports/zork run` | Zork, a text adventure. Type `open mailbox`, then `read leaflet` |
 | `make -C ports/javascript run` | JavaScript, with the QuickJS-ng engine |
+| `bin/jam-elixir ports/elixir/demo.ex` | Elixir, with processes and a GenServer, on the AtomVM virtual machine |
 | `make -C ports/ripgrep run` | ripgrep, in Rust, searches a directory with several threads |
 | `make -C ports/lua run` | The Lua interpreter, with a script |
 | `make -C ports/sqlite run` | SQLite makes a database and queries it |
@@ -221,6 +249,8 @@ programs that you build with it can have any licence, and `jam-run` can be used 
 Programs and libraries that are downloaded keep their own licences. Each `ports/*/*.patch` has the licence of the program it
 changes. The kit builds on [polkaports](https://github.com/paritytech/polkaports) (Apache-2.0): setup downloads its musl for CoreVM
 and its compiler settings, and `jam-run` uses its `polkakernel` crate. `malloc` is [picoalloc](https://github.com/koute/picoalloc).
+`bin/jam-elixir` puts in each program [AtomVM](https://github.com/atomvm/AtomVM) (Apache-2.0 or LGPL-2.1) and modules of the Elixir and
+Erlang/OTP on your machine (Apache-2.0).
 
 The pictures show Tobu Tobu Girl, by Tangram Games ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Tyrian, and the
 shareware episode of DOOM. They belong to their owners.

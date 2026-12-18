@@ -1,0 +1,82 @@
+#!/bin/bash
+# Runs an Elixir program on the PVM, with AtomVM: on this machine, or on the local JAM network.
+#
+#   jam-elixir [OPTIONS] FILE.ex [ARGS...]
+#
+#   --network      on the network that bin/jam-net up started, and prints what the chain accepted
+#   --with PATH    another file or directory that it needs, next to FILE.ex. Can be repeated. The .ex files
+#                  in it are compiled with FILE.ex. On a network, all of them become public, FILE.ex too
+#
+# It starts with Module.main(args), of the first module of FILE.ex that has main/1, or else with Module.start().
+# It needs Elixir on this machine. JAM_RUN has more options for jam-run, such as JAM_RUN="--refine-gas 5e9 --packages"
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+port="$root/ports/elixir"
+program="$root/build/elixir/elixir.corevm"
+usage() { sed -n '2,11p' "$0" | cut -c3- >&2; exit 2; }
+fail() { echo "jam-elixir: $*" >&2; exit 1; }
+
+network=0 with=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--network) network=1; shift ;;
+	--with) [ $# -gt 1 ] || usage; with+=("$2"); shift 2 ;;
+	--) shift; break ;;
+	-*) usage ;;
+	*) break ;;
+	esac
+done
+[ $# -gt 0 ] || usage
+main=$1; shift
+[ -f "$main" ] || fail "$main is not a file"
+command -v elixir >/dev/null || fail "it needs Elixir: https://elixir-lang.org/install.html"
+if [ "$network" = 1 ]; then "$root/bin/jam-watch" check || fail "start the network with bin/jam-net up"; fi
+
+mkdir -p "$root/build"
+if ! make -s -C "$port" >"$root/build/elixir.log" 2>&1; then
+	tail "$root/build/elixir.log" >&2
+	fail "the virtual machine was not built. All of it is in build/elixir.log"
+fi
+
+# The standard library, made once for each version of Erlang and Elixir and each change of the kit
+source=$(cut -d' ' -f1 "$root/build/elixir/elixir.elf.inputs")
+versions=$(elixir -e 'IO.write(["otp", System.otp_release(), "-elixir", System.version()])')
+key=$( (echo "$source $versions"; cat "$port/avm.exs" "$root"/drivers/elixir/*.erl "$root"/drivers/elixir/additions/*.erl) | shasum -a 256 | cut -c1-16)
+stdlib="$root/build/elixir/stdlib-$versions-$key/stdlib.avm"
+if [ ! -f "$stdlib" ]; then
+	mkdir -p "$(dirname "$stdlib")"
+	elixir "$port/avm.exs" stdlib "$source" "$stdlib.new" >/dev/null || fail "the standard library was not made"
+	mv "$stdlib.new" "$stdlib"
+fi
+
+# What the program sees as its disk
+files=$(mktemp -d "$root/build/jam-elixir.XXXXXX")
+trap 'rm -rf "$files" "$files.work"' EXIT
+mkdir "$files.work"
+for path in "$main" ${with[@]+"${with[@]}"}; do
+	[ -e "$path" ] || fail "$path is not there"
+	name=$(basename "$(cd "$(dirname "$path")" && pwd)/$(basename "$path")")
+	case "$name" in . | .. | /) fail "--with needs the name of a file or directory, not $path" ;; esac
+	[ ! -e "$files/$name" ] || fail "there are two files with the name $name"
+	cp -RL "$path" "$files/$name"
+done
+# Compiled where they are on its disk, so that an error says fails.ex:7 and not a path of this machine
+main=$(basename "$main")
+sources=()
+while IFS= read -r file; do sources+=("$file"); done < <(cd "$files" && find . -name '*.ex' -type f ! -path "./$main" | cut -c3-)
+entry=$(cd "$files" && elixir "$port/avm.exs" program "$files.work/main.avm" "$(dirname "$stdlib")/stdlib-beams/jam_elixir.beam" \
+	"$main" ${sources[@]+"${sources[@]}"}) || fail "$main does not compile"
+mv "$files.work/main.avm" "$files/main.avm"
+cp "$stdlib" "$files/stdlib.avm"
+
+# The arguments go in the environment: AtomVM gives the program none
+heap=$(sed -n 's/^HEAP *= *//p' "$port/Makefile")
+env=(--env "JAM_HEAP=$heap" --env "JAM_MAIN=$entry" --env "JAM_ARGC=$#")
+n=0
+for arg in "$@"; do n=$((n + 1)); env+=(--env "JAM_ARG$n=$arg"); done
+if [ "$network" = 0 ]; then
+	# shellcheck disable=SC2086
+	"$root/sysroot/bin/jam-run" --root "$files" "${env[@]}" ${JAM_RUN:-} "$program" atomvm main.avm stdlib.avm
+	exit
+fi
+"$root/bin/jam-deploy" "$program" --root "$files" "${env[@]}" -- atomvm main.avm stdlib.avm
