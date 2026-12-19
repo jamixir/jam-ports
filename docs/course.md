@@ -9,8 +9,8 @@ Outline for the English course and its speaker notes. The measurements in Module
 - Keep the order: each module only uses words that were already explained. Keep the numbers as they are: they were
   measured, unless the slide says otherwise.
 - Pictures that exist: `docs/img/doom-live.png`, `docs/img/monitor.png`.
-- 102 slides. Modules 1–4 cover the foundations. Modules 5–8 explain the ports and run them on JAM.
-  Modules 9–12 cover tests, exercises and review.
+- 113 slides. Modules 1–4 cover the foundations. Modules 5–8 explain the ports and run them on JAM.
+  Module 9 brings other languages. Modules 10–13 cover tests, exercises and review.
 - For the hands-on session, prepare the [six-validator lab](guide.md#6-a-jam-network-on-your-machine)
   and build the ports before class. Use separate sessions for the databases, consoles and each game.
   The lab stops after 15 minutes by default.
@@ -34,13 +34,14 @@ C source → RISC-V program → .corevm file
                               └─ jamt → CoreVM service on JAM → monitor
 ```
 - **Say** that both paths can run on one laptop. Only the second involves validators agreeing on service state.
-- Modules 1–6 explain the program. Module 7 runs it both ways. Modules 8–12 cover cost, tests and practice.
+- Modules 1–6 explain the program. Module 7 runs it both ways. Modules 8–13 cover cost, other languages, tests and practice.
 
 ### 0.3 What you’ll be able to do
 - Explain how DOOM runs on JAM and trace a call through `drivers/jam`.
 - Port a small program and test its output in a standalone PVM. Estimate what it will cost on JAM.
 - Deploy the same guest, inspect its output and check what the validators finalized.
-- **Ask** what a screenshot proves. Return to this question in Module 9.
+- Run programs in Rust, Go, JavaScript and Elixir, and say why some cost a hundred times as much as others.
+- **Ask** what a screenshot proves. Return to this question in Module 10.
 
 ---
 
@@ -324,7 +325,7 @@ end:    mv    a0, a2         # the result goes in a0
 ### 6.2 Before and after
 - DOOM was first ported by hand: about 700 lines, useful for DOOM alone
 - Those adaptations became drivers that any program uses
-- Today DOOM, Tyrian and the Game Boy build with a Makefile of about 20 lines each
+- Today DOOM, Quake, Tyrian and the Game Boy build with a Makefile of 20 to 30 lines each
 
 ### 6.3 The clock (`clock.c`)
 - JAM has no time, but every game asks "what time is it?"
@@ -355,6 +356,7 @@ end:    mv    a0, a2         # the result goes in a0
 - A `double` is 64 bits: sign, exponent, mantissa. Like `1.5 × 10³`, but in base 2
 - To add: make the exponents equal, add the mantissas, round, fix the exponent
 - About 60 lines for what your processor does with one instruction. Ours costs a third of the usual version
+- Quake, a 3D game, spends about 40% of its gas here
 - **Show:** the three fields of a `double` as a coloured strip
 
 ### 6.8 Copying memory (`memory.c`)
@@ -448,6 +450,7 @@ include ../../port.mk
 - About 11.8 MiB of live guest memory fit in this setup. The export limit of 3,072 segments includes
   changed pages, output and overhead. Neither quantity measures the RAM of the validator processes.
 - The guest can write files in memory. Those writes travel with its state and do not update the host’s input directory.
+- A file over 6 MB cannot be deployed to a Jamixir node. Quake's data is one file of 18.7 MB, so Quake runs only locally.
 
 ### 7.8 Start six validators on one machine
 - Follow the [setup guide](guide.md#6-a-jam-network-on-your-machine). Put the first three paths in `config.env`
@@ -533,7 +536,7 @@ print(6 * 7)
 - The monitor showed `ok`, `PASS` and two prompts. These IDs and later checkpoints describe [one run](node-tests.md).
   They do not identify the precise block that ran each instruction.
 - **Say** that this early run compared six finalized block hashes. The current test also checks the service account
-  at the common block. See slide 9.6.
+  at the common block. See slide 10.6.
 
 ### 7.15 From a recording to a live game
 ```sh
@@ -626,6 +629,7 @@ jamt --rpc "$RPC" vm new --corevm "$JAM_TOOLS/corevm.jam" \
   in slide 7.20. Omit `--root` for a port with no input directory. Pick one argument list for Lua or Bitcoin.
 - Inspect `make -n -C ports/NAME deploy` for the recipe. Preserve guest settings such as `--env JAM_AUDIO=12000`.
   For live input, pass `--input-key HEX` before the guest binary. Flags for `jam-run` stay local.
+- `bin/jam-js`, `bin/jam-elixir` and `bin/jam-go` build their own `.corevm` in `build/` and deploy it with `--network`.
 
 ### 7.22 Who keeps the service running?
 ```sh
@@ -676,31 +680,145 @@ corevm-monitor
 | Tyrian, changed | 33% | 99% |
 | DOOM, changed | 25% | 81% |
 | DOOM, original | 9% | 65% |
+| Quake, changed | 3% | 21% |
 
 - All these numbers are predictions of `jam-run`. On the network they were within about 5% where we compared
 
+### 8.6 How much gas does your machine have room for?
+```sh
+bin/jam-net up
+make -C ports/gameboy deploy      # anything that runs out of gas in each package
+bin/jam-net refines               # after a minute
+```
+- A package must be refined, and its guarantee signed, before the next block: 6 seconds after its slot began.
+  In the lab all of it runs on one machine: the block, then the builder runs the package, then three nodes refine it at once
+- **Show** the slowest Game Boy package on an Apple M3 Max, with 1 billion gas:
+```text
+0 s     0.12 s           1.05 s                  2.38 s                     6 s
+|-block-|---- builder ----|--- refine, 3 nodes ---| guarantee ready ... next block
+```
+- `refines` grows the builder and refine parts with the gas, keeps the rest and leaves 0.5 s: room for about
+  2.4 billion, and 1.8 billion with DOOM. The 5-billion column of slide 8.5 needs validators that refine 5 billion within the slot, and this one does not
+- Without a network, `make run` gives the speed of the PVM in `gas … in … s on this machine`. On this machine:
+  0.55 billion gas a second for DOOM, 0.61 for Tyrian, 0.67 for Game Boy
+- **Ask** what changes on a real network. Each validator has its own machine, and the builder is somebody else's
+
 ---
 
-## Module 9. How do we know that it works?
+## Module 9. Other languages
 
-### 9.1 Compare native output with the standalone PVM
+### 9.1 Two ways to bring a language
+- **Show** the two roads.
+```text
+Compiled     Rust, Go with TinyGo, C through WebAssembly → RISC-V → PVM                  near the cost of C
+Interpreted  JavaScript (QuickJS-ng), Elixir (AtomVM): the interpreter is a C program
+             on the PVM, and it reads the script                                         70 to 300 times C
+```
+- The interpreter is ported once, like any other C program. Then each script runs inside it, inside the PVM
+- **Say** that every language goes through the same drivers: files, time and output arrive the same way
+
+### 9.2 Rust: cargo with another target
+```sh
+cd my-program
+/path/to/jam-ports/bin/jam-cargo run --release -- ARGS
+/path/to/jam-ports/bin/jam-cargo test --release
+```
+- The whole standard library: collections, files, threads, channels. The network and other processes give a normal error
+- A small program costs less than 1 million gas. ripgrep, unchanged, searches a few files for 15 million
+- **Say** that a panic ends the program after its message: there is no `catch_unwind`
+
+### 9.3 WebAssembly: one more step to C
+```text
+program.wasm → wasm2c → C → jam-cc → PVM
+```
+- `bin/jam-wasm FILE.wasm` takes any program for wasm32 with WASI. WASI is 46 small functions in `drivers/wasm/wasi.c`
+- wasm2c checks the bounds of each memory access. Through WebAssembly, `fib(27)` in C costs 1.01 times as much,
+  and sorting 1.6 times, from those checks
+- **Ask** why a WebAssembly program cannot open a socket here. WASI asks the drivers, and they have no network
+
+### 9.4 Go: two compilers
+```sh
+bin/jam-go ports/go/demo.go one two        # with TinyGo
+bin/jam-go --gc ports/go/demo.go           # with Go's own compiler
+```
+
+| `fib(27)` | Gas | Against C |
+|---|---|---|
+| C | 28.9 million | 1 |
+| Go with TinyGo | 39.7 million | 1.4 |
+| Go with Go's compiler | 455 million | 16 |
+
+- Go's compiler keeps its own stack in memory, so that it can stop any goroutine. Its demo is 5.3 MB, TinyGo's 1.0 MB
+- With TinyGo, `int` has 32 bits: use `int64` for large numbers
+- **Say** that the cost comes from the compiler that made the WebAssembly, not from the road to the PVM
+
+### 9.5 JavaScript: an engine inside the PVM
+```sh
+bin/jam-js FILE.js ARGS
+bin/jam-js --network FILE.js ARGS
+```
+- QuickJS-ng 0.18.0, unchanged: modern JavaScript, and a small part of Node.js in `_jam.js`:
+  `require`, `fs` (only the `Sync` functions), `path`, `process`
+- No network, `fetch` or `Buffer`. A script sees only the files that you name. On a network they become public
+- A small script takes 70 to 100 million gas, a tenth of a package. `fib(25)`: about 800 million
+
+### 9.6 Elixir: a small BEAM
+```sh
+bin/jam-elixir FILE.ex ARGS
+```
+- AtomVM 0.7.0-beta.0 runs the BEAM files that your own Elixir compiles. Processes, `GenServer`, `Task`, ETS, maps and structs work
+- Not there: integers of more than 256 bits, `Regex`, `:crypto`, the network, distribution
+- `drivers/elixir` adds what AtomVM lacks of OTP: `File`, `gen:start` for `GenServer`, `persistent_term`
+- **Say** the lesson of the heap: with AtomVM's default growth a deep recursion took 39 billion gas.
+  Growing as on the BEAM, it took 0.4 billion
+
+### 9.7 What a language costs
+| | C | Rust | JavaScript | Elixir |
+|---|---|---|---|---|
+| Hello | 8 thousand | 33 thousand | 74 million | 18 million |
+| `fib(25)`, recursive | 11 million | 11 million | 793 million | 1,203 million |
+| Squares of 1 to 100,000: map, filter, sum | 9.7 million | 9.5 million | 1,711 million | 2,804 million |
+
+- Compiled languages land near C. An interpreter costs 70 to 300 times as much: it reads each instruction of the script
+  and does it with dozens of PVM instructions
+- A package has 1 billion gas: a JavaScript or Elixir program does in a whole package what C does in a hundredth of one
+- **Ask** when an interpreter is still worth it. When the program is small, or when it waits more than it computes
+
+### 9.8 See what a program prints
+```sh
+bin/jam-deploy build/lua/lua.corevm --root ports/lua/files -- lua demo.lua
+bin/jam-output SERVICE
+```
+- `jam-output` follows the output in the terminal, from the logs of the nodes, until the program ends or waits for input
+- **Say** that the `--network` option of `jam-js`, `jam-elixir` and `jam-go` uses these two
+
+### 9.9 How do we know each language works?
+- `tests/rust.sh`, `tests/javascript.sh`, `tests/elixir.sh` and `tests/go.sh` compare the PVM with the same program on the machine
+- JavaScript: 91 of 92 test scripts of the engine. Elixir: 68 of 72 checks of its tour. Go: 38 of 38. ripgrep: ten searches, the same results
+- **Ask** where the differences are listed. In the [guide](guide.md#10-what-runs-today), with the reason for each
+
+---
+
+## Module 10. How do we know that it works?
+
+### 10.1 Compare native output with the standalone PVM
 - `tests/run.sh` compares native and standalone PVM output byte for byte. It also checks guest-specific
   expectations and repeats the core tests with link-time optimization.
 - **Ask** whether that tells us a builder can deliver work or validators can finalize the result.
 
-### 9.2 Use somebody else's tests
+### 10.2 Use somebody else's tests
 - LevelDB, a database by Google, has 30 test programs. Without changing them, 27 pass whole
 - The other three hit known limits: other processes, spinning threads, waiting for time to pass
 
-### 9.3 From zero
+### 10.3 From zero
 - The installation in an empty directory found a bug that was invisible on the author's machine: C++ only worked because it was already installed
 
-### 9.4 A fresh pair of eyes
+### 10.4 A fresh pair of eyes
 - Two reviewers found about 40 problems after all the tests had passed
 - Example: SQLite asks "does anybody have this file locked?" and our driver always said yes
 - Lesson: tests show what you thought of. Read `docs/known-issues.md`
 
-### 9.5 Run the ports on six validators
+### 10.5 Run the ports on six validators
 ```sh
 tests/network.sh --watch gameboy
 tests/network.sh sqlite leveldb
@@ -716,7 +834,7 @@ tests/network.sh bitcoin
 - Look for `Halt` in batch jobs, `WaitingForInput` in consoles and three `OutOfGas` slices with multiple output
   segments in games. The script checks log events and service agreement. Read text and pictures in the monitor.
 
-### 9.6 Did all six nodes finalize the same state?
+### 10.6 Did all six nodes finalize the same state?
 ```sh
 # After SQLite halts. Deploy shows the service ID in hexadecimal; finality.py takes it in decimal
 run=build/net-runs/current
@@ -731,7 +849,7 @@ tail -1 "$run/consensus.jsonl"
   `consensus.jsonl` records the tips, common block and SHA-256 digest of the account.
   Check the SQL result separately.
 
-### 9.7 What to check when a VM looks stuck
+### 10.7 What to check when a VM looks stuck
 | What you see | What it can mean | What to check next |
 |---|---|---|
 | No VM appears | The monitor may be on a different chain. | Match the RPC and both IDs. Check the builder log for work. |
@@ -746,9 +864,9 @@ tail -1 "$run/consensus.jsonl"
 
 ---
 
-## Module 10. Practice
+## Module 11. Practice
 
-### 10.1 Exercise 1. Run Hello, JAM in 15 minutes
+### 11.1 Exercise 1. Run Hello, JAM in 15 minutes
 ```sh
 cd jam-ports
 export PATH="$PWD/sysroot/bin:$PATH"
@@ -762,7 +880,7 @@ jam-run /tmp/hello.corevm hello
 ```
 - Find the gas total. Add a second line of output, rebuild and measure how much the cost changes.
 
-### 10.2 Exercise 2. Compare two Zork prompts
+### 11.2 Exercise 2. Compare two Zork prompts
 ```sh
 make -C ports/zork run
 
@@ -773,7 +891,7 @@ make -C ports/zork deploy
   start the lab and register the public input key. Which driver takes the input? Where do you see the delay?
 - **Say** that the guest waits for signed input to arrive in another work package. Stop the lab afterwards.
 
-### 10.3 Exercise 3. Change a Lua script
+### 11.3 Exercise 3. Change a Lua script
 ```sh
 make -C ports/lua run
 make -C ports/lua deploy
@@ -782,11 +900,11 @@ make -C ports/lua deploy
   Then deploy to the running lab and check the monitor. Change the file again. When will the VM see that edit?
 - **Say** that the initial files arrive at deployment. Restore the script and shut down the lab when done.
 
-### 10.4 Exercise 4: crash on purpose (20 minutes)
+### 11.4 Exercise 4: crash on purpose (20 minutes)
 - Write to the address `NULL` and run it. Then build with `jam-cc -g` and `jam-link -g`, and run with `--profile`
 - Compare the reported source line with the failing instruction. For an inlined example, see `tests/known-issues/inl.c`
 
-### 10.5 Exercise 5. Take your port to JAM
+### 11.5 Exercise 5. Take your port to JAM
 ```sh
 make -C ports/NAME run JAM_RUN=--packages
 make -C ports/NAME deploy
@@ -796,10 +914,10 @@ make -C ports/NAME deploy
 - Deploy it to the running lab. For an interactive guest, register the input key first.
   Compare the output and package count with your prediction. Stop the lab afterwards.
 
-### 10.6 Exercise 6: fix a bug (1 hour)
+### 11.6 Exercise 6: fix a bug (1 hour)
 - Revisit issue 2 in `docs/known-issues.md`. Run `tests/known-issues/pwrite_negative.c`, explain why the offset check must precede pointer arithmetic, add another boundary case and run `tests/run.sh`
 
-### 10.7 Run an offline Bitcoin node inside JAM
+### 11.7 Run an offline Bitcoin node inside JAM
 ```sh
 tests/bitcoin.sh
 tests/network.sh bitcoin
@@ -811,14 +929,14 @@ tests/network.sh bitcoin
 - To watch the batch, start the lab manually, run `make -C ports/bitcoin deploy` and select the VM in the monitor.
   For live console commands, set the input key first and deploy with `ARGS=--console`. Stop the lab after the demo.
 
-### 10.8 How do we know the Bitcoin node worked?
+### 11.8 How do we know the Bitcoin node worked?
 - Check the height and block hash, reopen the chain database and read the unspent coinbase output.
 - **Show** `make -C ports/bitcoin run ARGS=--console`. Enter `getblockcount` and `getbestblockhash`.
 - **Say** that the local test submits block 11 through the console. The six-validator batch uses blocks 1 to 10.
   The guest halted in one package. All six validators agreed on the account at JAM slot 10286068.
   Compare the Bitcoin block hash with the separate JAM block hash in the [finality record](node-tests.md#bitcoin-evidence).
 
-### 10.9 Exercise 8. Verify one deployment
+### 11.9 Exercise 8. Verify one deployment
 ```text
 Standalone    input, expected output, gas, package estimate
 JAM service   service ID, VM ID, package count, result
@@ -826,15 +944,24 @@ Finality      common slot, block hash, account digest
 Shutdown      peak RAM, disk use, stop reason
 ```
 - Choose SQLite or LevelDB. Use the same input on both paths. Record your prediction before deployment.
-  Use slides 7.8–7.11 and 9.6 to collect the evidence. Supply your port name and service ID to the finality check.
+  Use slides 7.8–7.11 and 10.6 to collect the evidence. Supply your port name and service ID to the finality check.
 - **Ask** students to explain any difference in package counts. Look for an independent check of guest output
   alongside the finalized block and account digest. Read `stopped` after `bin/jam-net down`.
 
+### 11.10 Exercise 9. One function, four languages
+```sh
+bin/jam-js fib.js
+bin/jam-elixir fib.ex
+bin/jam-go fib.go
+```
+- Write a recursive `fib(25)` in C, JavaScript, Elixir and Go, and print the result. Build the C one as in exercise 1
+- Put the gas of each in a table. Which ones are within twice the cost of C, and why? Compare with slide 9.7
+
 ---
 
-## Module 11. Review
+## Module 12. Review
 
-### 11.1 Questions
+### 12.1 Questions
 1. Why does DOOM not notice that it is on JAM?
 2. Why is there no real clock on JAM?
 3. What happens when the gas of a package is over?
@@ -843,8 +970,11 @@ Shutdown      peak RAM, disk use, stop reason
 6. Why did DOOM become almost three times faster with a short patch?
 7. A program with `while (!done) {}` in a thread hangs. Why?
 8. Why does adding two `double`s cost more than adding two `int`s?
+9. Why does `fib(25)` cost a hundred times more in Elixir than in C?
+10. Why can a laptop not run DOOM on the lab with 5 billion gas in each package?
+11. Why does a picture of Quake cost so much more than a picture of DOOM?
 
-### 11.2 Answers
+### 12.2 Answers
 1. It only talks to libc, and our drivers answer the system calls
 2. Validators that repeat the run would see different times and disagree
 3. Memory and registers are saved, and the next package goes on from there
@@ -853,8 +983,11 @@ Shutdown      peak RAM, disk use, stop reason
 6. It no longer converts each picture twice
 7. Threads take turns, and this one never gives its turn
 8. The PVM has no floating point: it is done with many integer instructions
+9. AtomVM is an interpreter: it decodes each BEAM instruction every time, and does it with many PVM instructions
+10. The builder and three nodes must finish each package within its 6-second slot on that one machine. `bin/jam-net refines` says how much fits
+11. Quake draws in 3D with floating point, and the PVM does floating point with integer instructions: about 40% of its gas
 
-### 11.3 Which result proves what?
+### 12.3 Which result proves what?
 - **Ask** whether `network  2 package(s)`, `Halt` or six matching block hashes prove that LevelDB printed `PASS`.
 - **Answer** that the first can be a prediction, the second is a normal stop and the third is agreement on a
   checkpoint. Find `PASS` in the correct VM and check the service account at the common finalized block.
@@ -863,16 +996,20 @@ Shutdown      peak RAM, disk use, stop reason
 
 ---
 
-## Module 12. To keep
+## Module 13. To keep
 
-### 12.1 Glossary
+### 13.1 Glossary
 - **Address**: the number of a byte in memory
 - **Assembly**: machine instructions in readable form
+- **BEAM**: the virtual machine of Erlang and Elixir. AtomVM is a small one
+- **Builder**: the program that runs a guest first and packs its work packages
 - **Cross-compile**: build for another kind of machine
 - **Data availability**: the network guarantees that the output can be read
 - **Driver**: code that answers for a device or a service
 - **ELF**: the file format of a compiled program
 - **Gas**: the price of running instructions
+- **Guarantor**: one of the validators that refine the packages of a core. Three per core in the lab
+- **Interpreter**: a program that reads another program and does what it says, instruction by instruction
 - **ISA**: the instructions that a processor understands
 - **libc, musl**: the standard library of C, and the one we use
 - **Linker**: joins the compiled pieces into a program
@@ -884,17 +1021,21 @@ Shutdown      peak RAM, disk use, stop reason
 - **Segment**: 4,104 bytes of output
 - **Slot**: 6 seconds
 - **System call**: a request to the operating system
+- **WASI**: the system calls of WebAssembly
+- **WebAssembly**: a portable instruction set that many languages compile to
 - **Work package**: a bag of work with a fixed amount of gas
 
-### 12.2 Where to read the code, in this order
+### 13.2 Where to read the code, in this order
 1. `ports/lua/Makefile`: a whole port
 2. `drivers/jam/clock.c` for a short example of a driver
 3. `drivers/jam/syscall.c`: the door
 4. `drivers/jam/console.c`, then `files.c`
 5. `drivers/jam/threads.c`: the hardest one. Start with `give_way`
 6. `tools/jam-run/src/network.rs`: the bill of a package
+7. `drivers/wasm/wasi.c`: a whole system interface in 46 functions
+8. `bin/jam-elixir` and `drivers/elixir`: how a virtual machine finds its library
 
-### 12.3 To go further
+### 13.3 To go further
 - `docs/guide.md`, the guide of this project
 - The Gray Paper, the specification of JAM: start with the introduction, leave the formulas for later
 - *The C Programming Language*, Kernighan and Ritchie, chapters 1 and 5

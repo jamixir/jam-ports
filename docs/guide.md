@@ -1,6 +1,6 @@
 # Running a program on JAM
 
-For games (DOOM, Tyrian, a Game Boy) and for programs of the terminal (Zork, Lua, SQLite), in C and C++. Programs in
+For games (DOOM, Quake, Tyrian, a Game Boy) and for programs of the terminal (Zork, Lua, SQLite), in C and C++. Programs in
 [JavaScript](#javascript), [Elixir](#elixir), [Go and WebAssembly](#go-and-webassembly) and [Rust](#rust) have their own
 sections. All the examples here are built **without changing their source code**.
 
@@ -179,6 +179,35 @@ bin/jam-net down
 removes the databases of that run. Logs stay in `build/net-runs/`. [Node tests](node-tests.md) has the measurements and
 how to change these limits.
 
+### How much gas fits on this machine
+
+A package must be refined, and its guarantee signed, before the next block, six seconds after its slot began. Here all of it
+happens on one machine: the block of the slot, then the builder runs the package itself, then three of the six nodes refine it at
+the same time. A machine that is too slow for the gas of a package falls behind, one slot after the other.
+
+```sh
+bin/jam-net up
+make -C ports/gameboy deploy     # anything that runs out of gas in each package
+bin/jam-net refines              # after a minute
+```
+
+```
+slot       core  arrived  refined  ready   left
+10296779   0      0.66 s   1.31 s  1.98 s  4.02 s
+10296780   1      0.64 s   1.32 s  1.96 s  4.04 s
+10296781   0      1.05 s   1.32 s  2.38 s  3.62 s
+17 of 20 packages refined in at least half the time of the slowest. The latest guarantee was ready 2.38 s into its 6-second slot (arrived 1.05 s, refined 1.32 s). Small packages arrive at 0.12 s.
+Packages have 1 billion gas: this machine has room for about 2.4 billion, with 0.5 s to spare.
+```
+
+`arrived` is when the package reached the first node, after the block and the builder; `ready`, when the other nodes had the
+guarantee. The estimate makes the builder's part and the refine grow with the gas, keeps what small packages take, and leaves 0.5 s.
+This is an Apple M3 Max with Game Boy; with DOOM it says 1.8 billion. It works on a network that has stopped too, from its logs.
+
+Without a network, `make run` gives the speed of the PVM of the nodes in `gas … in … s on this machine`. It depends a little on
+the program: on the same machine, 0.55 billion gas a second for DOOM, 0.61 for Tyrian and 0.67 for Game Boy. So a package of 5
+billion takes about 9 seconds to refine, before the builder's part.
+
 ## 7. When it is too expensive
 
 `make run` ends with something like this:
@@ -318,7 +347,7 @@ The separate [Bitcoin node](../ports/bitcoin/README.md) exercises Mako’s chain
 
 ### Speed of the games, and what was seen on the network
 
-These 24-second runs are from before the last driver fixes, except the Game Boy's. Speeds are estimates from the model fitted to
+These 24-second runs are from before the last driver fixes, except the Game Boy's and Quake's. Speeds are estimates from the model fitted to
 288 network packages. The last column records what was seen on a network of six nodes.
 
 | Game | Gas per frame | Speed, 1 billion per package | Speed, 5 billion | Seen on the network |
@@ -328,6 +357,8 @@ These 24-second runs are from before the last driver fixes, except the Game Boy'
 | Tyrian, `PATCHED=1 AUDIO=12000` | 6.7 M | 33% | 99% | yes |
 | DOOM | 30.9 M | 9% | 65% | yes |
 | DOOM, `PATCHED=1` | 8.1 M | 25% | 81% | yes, played live |
+| Quake | 125.1 M | 2% | 18% | no: its data is one file of 18.7 MB |
+| Quake, `PATCHED=1` | 108.5 M | 3% | 21% | no |
 
 | Program | What it shows | Seen on the network |
 |---|---|---|
@@ -495,7 +526,8 @@ the command do the same. It works with the network of `bin/jam-net`, as it finds
 ## 11. Limits
 
 - **Files on a Jamixir node: 6 MB each, the program included.** A larger one breaks the connection: `restart required`. A program with 533
-  files was not deployed either: put many small files in a few large ones.
+  files was not deployed either: put many small files in a few large ones. Quake runs only on your machine: its data is one file of
+  18.7 MB, and it cannot be cut in pieces, because the shareware engine refuses a changed `pak0.pak` and its licence forbids changing it.
 - **Memory: 11.8 MB in use at most.** 3030 pages of 4 KB worked on the network, 3072 did not.
 - **Threads take turns.** A thread that spins until another one does something, without any call, never lets
   it run. Clock reads advance virtual time. Repeated reads eventually yield, and when all threads wait the scheduler advances to the next wakeup.
