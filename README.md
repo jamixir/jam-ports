@@ -12,7 +12,7 @@ your machine, with no network, and says what it would cost on one.
 | An emulator, playing Tobu Tobu Girl | The shooter from 1995 | Its own demo, from 1993 |
 
 *Recorded by the kit with `make video`, from source code that was not changed to run here. The recordings are at normal speed. On a
-test network, with 1 billion gas in each package, games run at [9% to 33% of it](docs/guide.md#10-what-runs-today).*
+test network, with 1 billion gas in each package, games run at [2% to 33% of it](docs/guide.md#10-what-runs-today).*
 
 ## What works today
 
@@ -165,6 +165,7 @@ It is the Rust that you know, with the standard library and the packages of crat
 | `make -C ports/gameboy video` | A Game Boy emulator. Makes `build/gameboy/video.mp4` |
 | `make -C ports/tyrian video` | Tyrian, a shooter from 1995 |
 | `make -C ports/doom video` | DOOM. Its data comes in the [CoreVM 0.2.0 release](https://github.com/paritytech/polkajam-releases/releases/tag/v0.2.0): unpack it and add `JAM_TOOLS=/path/to/release` |
+| `make -C ports/quake video` | Quake, from 1996, without sound. The first time, it downloads the shareware episode |
 | `make -C ports/bitcoin run` | A [Bitcoin node](ports/bitcoin/README.md) that validates historical blocks, offline |
 
 Zork goes like this:
@@ -282,4 +283,5 @@ Erlang/OTP on your machine (Apache-2.0). `bin/jam-wasm` puts in each program the
 TinyGo's with the C library of WASI that it includes.
 
 The pictures show Tobu Tobu Girl, by Tangram Games ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Tyrian, and the
-shareware episode of DOOM. They belong to their owners.
+shareware episode of DOOM. They belong to their owners. `ports/quake` downloads the shareware episode of Quake, which id Software
+lets anyone give away unchanged.

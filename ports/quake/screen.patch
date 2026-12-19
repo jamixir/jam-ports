@@ -1,0 +1,40 @@
+diff --git a/source/quakegeneric_sdl2.c b/source/quakegeneric_sdl2.c
+index c5c19f4..29f2a03 100644
+--- a/source/quakegeneric_sdl2.c
++++ b/source/quakegeneric_sdl2.c
+@@ -24,6 +24,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #define SDL_MAIN_HANDLED 1
+ #include <SDL.h>
+ #include <stdint.h>
++#ifdef __jam__
++#include <jam.h>
++static uint32_t colors[256];
++#endif
+ 
+ SDL_Window *window;
+ SDL_Renderer *renderer;
+@@ -263,6 +267,13 @@ void QG_Quit(void)
+ 
+ void QG_DrawFrame(void *pixels)
+ {
++#ifdef __jam__
++	// The game's screen is like that of JAM: 8 bits per pixel and 256 colors
++	jam_video_show(&(struct jam_picture){ pixels, QUAKEGENERIC_RES_X, QUAKEGENERIC_RES_X, QUAKEGENERIC_RES_Y, JAM_INDEXED8, colors });
++	jam_video_wait();
++	jam_video_keep();
++	return;
++#endif
+ 	// convert pixels
+ 	for (int i = 0; i < QUAKEGENERIC_RES_X * QUAKEGENERIC_RES_Y; i++)
+ 	{
+@@ -281,6 +292,10 @@ void QG_DrawFrame(void *pixels)
+ void QG_SetPalette(unsigned char palette[768])
+ {
+ 	SDL_memcpy(pal, palette, 768);
++#ifdef __jam__
++	for (int i = 0; i < 256; i++)
++		colors[i] = palette[i * 3] << 16 | palette[i * 3 + 1] << 8 | palette[i * 3 + 2];
++#endif
+ }
+ 
+ int main(int argc, char *argv[])
