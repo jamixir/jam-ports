@@ -181,9 +181,9 @@ how to change these limits.
 
 ### How much gas fits on this machine
 
-A package must be refined, and its guarantee signed, before the next block, six seconds after its slot began. Here all of it
-happens on one machine: the block of the slot, then the builder runs the package itself, then three of the six nodes refine it at
-the same time. A machine that is too slow for the gas of a package falls behind, one slot after the other.
+Each slot brings one package of a program. The builder runs it first, then three of the six nodes refine it at the same time, here
+all on one machine. All of it has to fit in the six seconds of the slot: the builder does not start the next package before the
+guarantee of the last one is in a block.
 
 ```sh
 bin/jam-net up
@@ -196,17 +196,21 @@ slot       core  arrived  refined  ready   left
 10296779   0      0.66 s   1.31 s  1.98 s  4.02 s
 10296780   1      0.64 s   1.32 s  1.96 s  4.04 s
 10296781   0      1.05 s   1.32 s  2.38 s  3.62 s
-17 of 20 packages refined in at least half the time of the slowest. The latest guarantee was ready 2.38 s into its 6-second slot (arrived 1.05 s, refined 1.32 s). Small packages arrive at 0.12 s.
-Packages have 1 billion gas: this machine has room for about 2.4 billion, with 0.5 s to spare.
+17 of 20 packages are full: their refine took at least half of the slowest. The latest guarantee was ready 2.38 s into its slot.
+Packages have 1 billion gas. With 0.5 s to spare, and if time grows with gas, this machine has room for about 2.4 billion of this program.
 ```
 
 `arrived` is when the package reached the first node, after the block and the builder; `ready`, when the other nodes had the
-guarantee. The estimate makes the builder's part and the refine grow with the gas, keeps what small packages take, and leaves 0.5 s.
-This is an Apple M3 Max with Game Boy; with DOOM it says 1.8 billion. It works on a network that has stopped too, from its logs.
+guarantee. This is an Apple M3 Max with Game Boy; DOOM has room for 1.6 to 2 billion. With packages of 3 billion, each guarantee
+of DOOM was ready 7.4 to 8.6 s into its slot, and DOOM got a package every two slots at best: 1.5 billion a slot. When only two
+of the three nodes sign, the guarantee waits two seconds more for the third, and the estimate comes out lower. The command also
+works after the network has stopped, from its logs.
 
-Without a network, `make run` gives the speed of the PVM of the nodes in `gas … in … s on this machine`. It depends a little on
-the program: on the same machine, 0.55 billion gas a second for DOOM, 0.61 for Tyrian and 0.67 for Game Boy. So a package of 5
-billion takes about 9 seconds to refine, before the builder's part.
+Without a network, `make run` gives the speed of the PVM of the nodes in `gas … in … s on this machine`. It depends on
+the program: on the same machine, 0.53 billion gas a second for DOOM and 0.70 for Game Boy. Gas is an estimate of the cycles of a
+model processor that does several instructions at once, and the PVM of this machine is an interpreter, which does them one by one.
+DOOM needs 30% more instructions of the Mac for each gas. A refine uses one core: more cores run more packages side by side, not one
+package faster. So a package of 5 billion takes 7 to 9 seconds to refine, before the builder's part.
 
 ## 7. When it is too expensive
 

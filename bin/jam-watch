@@ -21,12 +21,16 @@ CURRENT = BASE / 'current'
 MIB = 1024 * 1024
 
 
+def call(port, method):
+    payload = json.dumps({'jsonrpc':'2.0','id':1,'method':method,'params':[]}).encode()
+    req = Request(f'http://127.0.0.1:{port}/rpc', payload, {'Content-Type':'application/json'})
+    with urlopen(req, timeout=0.4) as response:
+        return json.load(response)['result']
+
+
 def rpc(port):
-    payload = b'{"jsonrpc":"2.0","id":1,"method":"finalizedBlock","params":[]}'
     try:
-        req = Request(f'http://127.0.0.1:{port}/rpc', payload, {'Content-Type':'application/json'})
-        with urlopen(req, timeout=0.4) as response:
-            return json.load(response)['result']['slot']
+        return call(port, 'finalizedBlock')['slot']
     except (OSError, KeyError, TypeError, ValueError):
         return 0
 
@@ -180,6 +184,10 @@ def monitor(run):
                     start('builder',[tools/'corevm-builder','--rpc','ws://127.0.0.1:19800'])
                     start('monitor',[tools/'corevm-monitor','--bind','127.0.0.1:4173'])
                 elif slot >= builder_slot + 2 and len(vms) == 6 and not (run/'ready').exists():
+                    try:
+                        (run/'parameters.json').write_text(json.dumps(call(19800, 'parameters')))
+                    except (OSError, KeyError, ValueError):
+                        pass
                     (run/'ready').write_text(str(slot))
                 time.sleep(2)
     finally:
@@ -222,12 +230,11 @@ def node_events(path):
 
 
 def refines(run, lines):
-    # G_R in the chain spec: the protocol parameters start with B_I, B_L, B_S (8 bytes each), C (2), D, E (4), G_A, G_I (8)
+    # The gas that the nodes apply, which is not always that of the chain spec
     try:
-        params = bytes.fromhex(json.loads((run/'spec.json').read_text())['protocol_parameters'].removeprefix('0x'))
-        package_gas = int.from_bytes(params[50:58], 'little')
-    except (OSError, KeyError, ValueError):
-        package_gas = 10**9
+        package_gas = json.loads((run/'parameters.json').read_text())['V1']['max_refine_gas']
+    except (OSError, KeyError, TypeError, ValueError):
+        package_gas = None
     guarantees, packages = [], []
     for log in sorted(run.glob('logs/*/node_*.log')):
         started = None
@@ -262,13 +269,17 @@ def refines(run, lines):
         return
     # What a package costs whatever its gas: the block before it and the messages
     fixed = light[len(light) // 2]
-    worst = max(full, key=lambda r: r[4])
-    fits = package_gas * (SLOT_SECONDS - SPARE_SECONDS - fixed) / (worst[4] - fixed)
-    print(f'{len(full)} of {len(rows)} packages refined in at least half the time of the slowest. The latest guarantee'
-          f' was ready {worst[4]:.2f} s into its {SLOT_SECONDS}-second slot (arrived {worst[2]:.2f} s, refined'
-          f' {worst[3]:.2f} s). Small packages arrive at {fixed:.2f} s.')
-    print(f'Packages have {package_gas / 1e9:g} billion gas: this machine has room for about {fits / 1e9:.1f} billion,'
-          f' with {SPARE_SECONDS} s to spare.')
+    latest = max(r[4] for r in full)
+    room = SLOT_SECONDS - SPARE_SECONDS
+    print(f'{len(full)} of {len(rows)} packages are full: their refine took at least half of the slowest. The latest'
+          f' guarantee was ready {latest:.2f} s into its slot.')
+    if latest > SLOT_SECONDS:
+        print('That is after the next block: the builder waits for it, and the program gets fewer packages than slots.')
+    if package_gas is None:
+        package_gas = 10**9
+        print('This run did not keep the gas of its packages: 1 billion assumed.')
+    print(f'Packages have {package_gas / 1e9:g} billion gas. With {SPARE_SECONDS} s to spare, and if time grows with gas,'
+          f' this machine has room for about {package_gas * (room - fixed) / (latest - fixed) / 1e9:.1f} billion of this program.')
 
 
 def main():

@@ -690,17 +690,21 @@ bin/jam-net up
 make -C ports/gameboy deploy      # anything that runs out of gas in each package
 bin/jam-net refines               # after a minute
 ```
-- A package must be refined, and its guarantee signed, before the next block: 6 seconds after its slot began.
-  In the lab all of it runs on one machine: the block, then the builder runs the package, then three nodes refine it at once
+- Each slot brings one package. The builder runs it, then three nodes refine it at once, in the lab all on one machine
+- All of it has to fit in 6 seconds: the builder does not start the next package before the guarantee of the last one is in a block
 - **Show** the slowest Game Boy package on an Apple M3 Max, with 1 billion gas:
 ```text
 0 s     0.12 s           1.05 s                  2.38 s                     6 s
 |-block-|---- builder ----|--- refine, 3 nodes ---| guarantee ready ... next block
 ```
-- `refines` grows the builder and refine parts with the gas, keeps the rest and leaves 0.5 s: room for about
-  2.4 billion, and 1.8 billion with DOOM. The 5-billion column of slide 8.5 needs validators that refine 5 billion within the slot, and this one does not
+- `refines` estimates how much gas fits, with 0.5 s to spare: about 2.4 billion, and 1.6 to 2 with DOOM
+- Tried with 3 billion: each guarantee of DOOM was 1.4 to 2.6 s late, and DOOM got a package every two slots at best
+- The 5-billion column of slide 8.5 needs faster validators
 - Without a network, `make run` gives the speed of the PVM in `gas … in … s on this machine`. On this machine:
-  0.55 billion gas a second for DOOM, 0.61 for Tyrian, 0.67 for Game Boy
+  0.53 billion gas a second for DOOM, 0.70 for Game Boy
+- **Ask** why they differ. Gas estimates the cycles of a model processor that does several instructions at once. The PVM of this
+  machine is an interpreter, one instruction at a time, and DOOM needs 30% more instructions of the Mac for each gas
+- A refine uses one core. More cores run more packages side by side, not one package faster
 - **Ask** what changes on a real network. Each validator has its own machine, and the builder is somebody else's
 
 ---
