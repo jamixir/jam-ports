@@ -211,6 +211,66 @@ def monitor(run):
         print(report,flush=True)
 
 
+JAM_EPOCH, SLOT_SECONDS, SPARE_SECONDS = 1735732800, 6, 0.5
+LOG_LINE = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d{3}) \[\w+\] (.*)')
+
+
+def node_events(path):
+    for raw in path.open(encoding='utf-8', errors='replace'):
+        m = LOG_LINE.match(re.sub(r'\x1b\[[0-9;]*m', '', raw))
+        if m: yield time.mktime(time.strptime(m[1], '%Y-%m-%d %H:%M:%S')) + int(m[2]) / 1000, m[3]
+
+
+def refines(run, lines):
+    # G_R in the chain spec: the protocol parameters start with B_I, B_L, B_S (8 bytes each), C (2), D, E (4), G_A, G_I (8)
+    try:
+        params = bytes.fromhex(json.loads((run/'spec.json').read_text())['protocol_parameters'].removeprefix('0x'))
+        package_gas = int.from_bytes(params[50:58], 'little')
+    except (OSError, KeyError, ValueError):
+        package_gas = 10**9
+    guarantees, packages = [], []
+    for log in sorted(run.glob('logs/*/node_*.log')):
+        started = None
+        for t, text in node_events(log):
+            if 'Received guarantee' in text:
+                guarantees.append(t)
+            elif m := re.match(r'Processing work package for service \d+ core (\d+) slot (\d+)', text):
+                started = t, int(m[1]), int(m[2])
+            elif started and 'Executed work_package' in text:
+                packages.append((*started, t))
+                started = None
+    guarantees.sort()
+    rows = []
+    for start, core, slot, done in sorted(packages):
+        # The guarantee is ready when the other nodes receive it
+        ready = next((g for g in guarantees if done <= g <= done + 3), None)
+        if ready is not None:
+            begin = JAM_EPOCH + SLOT_SECONDS * slot
+            rows.append((slot, core, start - begin, done - start, ready - begin))
+    if not rows:
+        sys.exit(f'No work packages yet in the node logs of {run}')
+    print('slot       core  arrived  refined  ready   left')
+    for slot, core, arrived, refined, ready in rows[-lines:]:
+        print(f'{slot:<10} {core:<5} {arrived:5.2f} s  {refined:5.2f} s  {ready:4.2f} s  {SLOT_SECONDS - ready:4.2f} s')
+    slowest = max(r[3] for r in rows)
+    light = sorted(r[2] for r in rows if r[3] < 0.1)
+    full = [r for r in rows if r[3] >= slowest / 2]
+    builder = (run/'builder.log').read_text(errors='replace') if (run/'builder.log').exists() else ''
+    if 'outcome OutOfGas' not in builder or not light:
+        print('No package used all of its gas yet: deploy a program that runs out of gas in each package,'
+              ' such as a game, and look again after a minute')
+        return
+    # What a package costs whatever its gas: the block before it and the messages
+    fixed = light[len(light) // 2]
+    worst = max(full, key=lambda r: r[4])
+    fits = package_gas * (SLOT_SECONDS - SPARE_SECONDS - fixed) / (worst[4] - fixed)
+    print(f'{len(full)} of {len(rows)} packages refined in at least half the time of the slowest. The latest guarantee'
+          f' was ready {worst[4]:.2f} s into its {SLOT_SECONDS}-second slot (arrived {worst[2]:.2f} s, refined'
+          f' {worst[3]:.2f} s). Small packages arrive at {fixed:.2f} s.')
+    print(f'Packages have {package_gas / 1e9:g} billion gas: this machine has room for about {fits / 1e9:.1f} billion,'
+          f' with {SPARE_SECONDS} s to spare.')
+
+
 def main():
     BASE.mkdir(parents=True,exist_ok=True)
     action = sys.argv[1]
@@ -245,6 +305,9 @@ def main():
     run = CURRENT.resolve()
     if run.parent != BASE or not run.name.startswith('run-'):
         sys.exit('No managed run')
+    if action == 'refines':
+        refines(run, int(sys.argv[2]) if len(sys.argv) > 2 else 20)
+        return
     if action == 'submit':
         # Simultaneous bootstrap requests can race for a service ID.
         with (run/'submit.lock').open('a') as lock:

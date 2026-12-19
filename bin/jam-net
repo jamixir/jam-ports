@@ -3,6 +3,8 @@
 #   jam-net up                              start it and wait for the first finalized block
 #   jam-net deploy FILE.corevm [-r DIR] [-- ARGS...]   run a program on it
 #   jam-net stats [SERVICE [LINES]]         what the last work packages did. SERVICE is the number that deploy shows
+#   jam-net refines [LINES]                 when the last work packages arrived, refined and were guaranteed in their
+#                                           slot, and how much gas this machine has room for
 #   jam-net key HEX                         programs deployed from now on take what is typed in the
 #                                           monitor whose first page shows this input key
 #   jam-net resources                       local RSS by process tree and disk usage, without RPC
@@ -67,6 +69,7 @@ esac
 
 case "${1:-}" in
 up | down | status | resources) exec "$root/bin/jam-watch" "$1" ;;
+refines) exec "$root/bin/jam-watch" "$@" ;;
 deploy | stats | key) "$@" ;;
-*) sed -n '2,9p' "$0" | cut -c3- ;;
+*) sed -n '2,11p' "$0" | cut -c3- ;;
 esac
