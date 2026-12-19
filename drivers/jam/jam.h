@@ -40,6 +40,7 @@ void jam_video_open(int width, int height, int fps);  // the environment can cha
 void jam_video_show(const struct jam_picture *picture);
 void jam_video_keep(void);             // copies the picture: its pixels are no longer needed
 void jam_video_wait(void);             // until the next refresh of a 60 Hz screen, as vsync does
+void jam_video_wait_frame(void);       // until the next frame goes out: a program that waits here draws no picture in vain
 
 // --- Sound: 16-bit samples, interleaved
 void jam_audio_open(int rate, int channels);

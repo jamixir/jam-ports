@@ -217,8 +217,8 @@ package faster. So a package of 5 billion takes 7 to 9 seconds to refine, before
 `make run` ends with something like this:
 
 ```
-8,063,121 gas per frame
-network  16 package(s) of 1,000,000,000 gas: 45 frames each, 25% of real time
+4,983,223 gas per frame
+network  11 package(s) of 1,000,000,000 gas: 55.7 frames each, 31% of real time
 ```
 
 A game at 30 frames per second needs 180 frames in each package to go at its real speed. Go up one level at a
@@ -228,8 +228,8 @@ time, and stop when it is good enough:
 |---|---|---|
 | 0 | Nothing, only build it | |
 | 1 | `make tune` tries options of the compiler. Copy the line with most frames to `FLAGS` | Game Boy 28% → 33% |
-| 2 | `AUDIO=12000` or `VIDEO=160x100@15`: less sound, less picture | Tyrian with its patch 24% → 33%, only from the sound |
-| 3 | `make profile` shows the most expensive function. Change that one, in a file for `PATCHES` | DOOM 9% → 25%, Tyrian 15% → 24% |
+| 2 | `AUDIO=12000` or `VIDEO=160x100@15`: less sound, less picture | Tyrian with its patch 24% → 33%, only from the sound. DOOM with its patch 31% → 46%, with `VIDEO=@15` |
+| 3 | `make profile` shows the most expensive function. Change that one, in a file for `PATCHES` | DOOM 9% → 31%, Tyrian 15% → 24% |
 
 Use `make tune` for programs built with `-flto` that show pictures. It requires package limits.
 The blank line in `tuning.txt` measures the compiler default. A failed trial points to its log and makes
@@ -237,6 +237,22 @@ the sweep return a failure. A changed patch or revision gets a fresh source dire
 
 For DOOM and Tyrian, level 3 is the same short patch. Both draw in 256 colors and convert to 32 bits, and our
 driver converted it back. The patch gives us the original picture. `make PATCHED=1 run` uses it.
+
+DOOM's patch also waits for the next frame that goes out (`jam_video_wait_frame`), so it draws no picture that nobody sees. The game
+goes on at its own 35 steps a second, whatever the pictures. So fewer pictures make DOOM faster, not slower:
+
+```sh
+make -C ports/doom PATCHED=1 VIDEO=@15 run       # or deploy
+```
+
+| Pictures per second | Share of real time, 1 billion per package | 1.5 billion |
+|---|---|---|
+| 30 | 31% | 51% |
+| 15 | 46% | 75% |
+| 10 | 57% | 88% |
+| 8 | 61% | 103% |
+
+These are predictions for the first 24 seconds. On the network, 16 packages at 15 pictures a second and 1 billion sent about 5% less.
 
 ## 8. When it does not work
 
@@ -327,7 +343,7 @@ The runner averages complete middle packages when there are at least three. Thes
 |---|---:|---:|---|
 | Game Boy | 49.5 | 60.0 | Partial unrolling, thresholds 3000 and 600 |
 | DOOM | 14.5 | 16.3 | Runtime loop unrolling |
-| DOOM, `PATCHED=1` | 33.5 | 45.7 | Runtime loop unrolling |
+| DOOM, `PATCHED=1` | 46.6 | 55.6 | Runtime loop unrolling |
 | Tyrian | 28.9 | 29.3 | Partial unrolling, both thresholds 300 |
 | Tyrian, `PATCHED=1 AUDIO=12000` | 60.8 | 61.4 | Inlining threshold 500 |
 
@@ -351,7 +367,7 @@ The separate [Bitcoin node](../ports/bitcoin/README.md) exercises Mako’s chain
 
 ### Speed of the games, and what was seen on the network
 
-These 24-second runs are from before the last driver fixes, except the Game Boy's and Quake's. Speeds are estimates from the model fitted to
+These 24-second runs are from before the last driver fixes, except those of Game Boy, Quake and DOOM with its patch. Speeds are estimates from the model fitted to
 288 network packages. The last column records what was seen on a network of six nodes.
 
 | Game | Gas per frame | Speed, 1 billion per package | Speed, 5 billion | Seen on the network |
@@ -360,7 +376,8 @@ These 24-second runs are from before the last driver fixes, except the Game Boy'
 | Tyrian | 20.0 M | 15% | 79% | yes |
 | Tyrian, `PATCHED=1 AUDIO=12000` | 6.7 M | 33% | 99% | yes |
 | DOOM | 30.9 M | 9% | 65% | yes |
-| DOOM, `PATCHED=1` | 8.1 M | 25% | 81% | yes, played live |
+| DOOM, `PATCHED=1` | 5.1 M | 31% | not known: its title screen fills a package with pictures | yes, played live |
+| DOOM, `PATCHED=1 VIDEO=@15` | 7.3 M | 46% | not known, the same | yes |
 | Quake | 125.1 M | 2% | 18% | no: its data is one file of 18.7 MB |
 | Quake, `PATCHED=1` | 108.5 M | 3% | 21% | no |
 

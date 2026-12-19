@@ -664,11 +664,13 @@ corevm-monitor
 ### 8.3 Level 2: ask for less
 - Less sound per second, fewer or smaller pictures
 - Tyrian, with its patch: 24% → 33%, only from the sound
+- DOOM, with its patch: 31% → 46% with 15 pictures a second instead of 30, `VIDEO=@15`. The game itself keeps its 35 steps a second
 
 ### 8.4 Level 3: find the expensive function
 - `make profile` is the profiler you know
 - DOOM drew in 256 colors, converted to millions, and our driver converted **back**
 - A short patch hands over the original picture: 9% → 25%
+- DOOM also drew pictures that were never sent. Now it waits for the next one that goes out: 25% → 31%
 - Lesson: the largest gain came from work that should not exist
 
 ### 8.5 The results
@@ -678,7 +680,8 @@ corevm-monitor
 |---|---|---|
 | Game Boy | 33% | 163% |
 | Tyrian, changed | 33% | 99% |
-| DOOM, changed | 25% | 81% |
+| DOOM, changed | 31% | not known |
+| DOOM, changed, 15 pictures a second | 46% | not known |
 | DOOM, original | 9% | 65% |
 | Quake, changed | 3% | 21% |
 

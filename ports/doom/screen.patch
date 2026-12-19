@@ -20,7 +20,7 @@ index fd4236a..96f3b0b 100644
 +#ifdef __jam__
 +  // The game's screen is like that of JAM: 8 bits per pixel and 256 colors
 +  jam_video_show(&(struct jam_picture){ I_VideoBuffer, SCREENWIDTH, SCREENWIDTH, SCREENHEIGHT, JAM_INDEXED8, I_Colors });
-+  jam_video_wait();
++  jam_video_wait_frame();
 +  jam_video_keep();
 +  handleKeyInput();
 +  return;

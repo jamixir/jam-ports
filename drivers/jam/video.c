@@ -297,3 +297,8 @@ void jam_video_wait(void) {
 	uint64_t now = jam_clock_ns(), refresh = now * REFRESH_RATE / SECOND + 1;
 	jam_clock_sleep((refresh * SECOND + REFRESH_RATE - 1) / REFRESH_RATE - now);
 }
+
+void jam_video_wait_frame(void) {
+	uint64_t now = jam_clock_ns(), next = first_frame + frames * SECOND / fps;
+	jam_clock_sleep(next > now ? next - now : 0);
+}
