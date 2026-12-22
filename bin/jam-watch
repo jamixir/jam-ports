@@ -44,6 +44,17 @@ def pressure():
     return (2 if m['MemAvailable'] < m['MemTotal'] // 8 else 1), (m['SwapTotal']-m['SwapFree'])//1024
 
 
+def builder_pvm():
+    # The builder's recompiler exists only on Linux, and needs a right that most distributions keep for root
+    if sys.platform == 'darwin':
+        return []
+    try:
+        allowed = os.geteuid() == 0 or Path('/proc/sys/vm/unprivileged_userfaultfd').read_text().strip() == '1'
+    except OSError:
+        allowed = False
+    return [] if allowed else ['--pvm-backend','interpreter']
+
+
 def usage(groups, children):
     # Jamboree can create a separate process group for each validator.
     # Trace the parent chain and retain discovered groups through shutdown.
@@ -109,6 +120,8 @@ def monitor(run):
     disk = int(env.get('JAM_NET_DISK_MIB',2048))
     if ram < 1 or disk < 1:
         raise ValueError('RAM and disk thresholds must be positive')
+    builder_port = int(env.get('JAM_BUILDER_PORT',18800))
+    builders = ['builder','builder2'] if env.get('JAM_BUILDERS') == '2' else ['builder']
     procs, children = {}, {}
     def start(name, args):
         with (run/f'{name}.log').open('wb') as log:
@@ -125,10 +138,15 @@ def monitor(run):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise RuntimeError('A monitored network is already running. Use bin/jam-net status.') from None
-    for port in [*range(19800,19806),18800,18801,4173]:
+    builder_ports = [builder_port + 2 * core for core in range(len(builders))]
+    for port in [*range(19800,19806),*builder_ports,*(18801 + 2 * core for core in range(len(builders))),4173]:
         with socket.socket() as check:
             check.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-            check.bind(('127.0.0.1', port))
+            try:
+                check.bind(('127.0.0.1', port))
+            except OSError as exc:
+                hint = ': set JAM_BUILDER_PORT to a free one' if port in builder_ports else ''
+                raise RuntimeError(f'port {port} is not free ({exc.strerror}){hint}') from None
     level, swap0 = pressure()
     if level != 1 or shutil.disk_usage(run).free < (disk + 2048)*MIB:
         raise RuntimeError('insufficient memory or disk headroom')
@@ -166,6 +184,7 @@ def monitor(run):
                     last_slot, last_advance = slot, now
                 values = [round(groups[procs[k].pid]/1024,1) if k in procs else 0
                           for k in ('nodes','builder','monitor')]
+                values[1] = round(sum(groups[procs[k].pid] for k in builders if k in procs)/1024,1)
                 csvout.writerow([int(now-t0),slot,round(rss,1),*values,round(size,1),
                                  level,swap,json.dumps(vms,sort_keys=True)])
                 if (run/'stop').exists(): reason = 'requested'; break
@@ -181,7 +200,13 @@ def monitor(run):
                     # CoreVM needs two finalized non-genesis blocks before it can process work.
                     builder_slot = slot
                     env['RUST_LOG'] = 'info,corevm=' + env.get('JAM_NET_LOG','debug')
-                    start('builder',[tools/'corevm-builder','--rpc','ws://127.0.0.1:19800'])
+                    for core, name in enumerate(builders):
+                        # Two programs that share the cores lose packages: one waits for the report of the other
+                        cores = ['--cores',str(core),'--services',','.join(str(n) for n in range(1,100) if n % 2 != core)]
+                        start(name,[tools/'corevm-builder','--rpc','ws://127.0.0.1:19800', *builder_pvm(),
+                                    '--listen-addr',f'127.0.0.1:{builder_port + 2 * core}',
+                                    '--json-rpc-listen-addr',f'127.0.0.1:{18801 + 2 * core}',
+                                    *(cores if len(builders) > 1 else [])])
                     start('monitor',[tools/'corevm-monitor','--bind','127.0.0.1:4173'])
                 elif slot >= builder_slot + 2 and len(vms) == 6 and not (run/'ready').exists():
                     try:
@@ -262,7 +287,7 @@ def refines(run, lines):
     slowest = max(r[3] for r in rows)
     light = sorted(r[2] for r in rows if r[3] < 0.1)
     full = [r for r in rows if r[3] >= slowest / 2]
-    builder = (run/'builder.log').read_text(errors='replace') if (run/'builder.log').exists() else ''
+    builder = ''.join(log.read_text(errors='replace') for log in sorted(run.glob('builder*.log')))
     if 'outcome OutOfGas' not in builder or not light:
         print('No package used all of its gas yet: deploy a program that runs out of gas in each package,'
               ' such as a game, and look again after a minute')
@@ -308,6 +333,9 @@ def main():
             if proc.poll() is not None or (run/'stopped').exists(): break
             if (run/'ready').exists():
                 print('All six nodes finalized. Monitor at http://127.0.0.1:4173')
+                if builder_pvm() and sys.platform == 'linux':
+                    print('The builder interprets programs, which is slow. To let it compile them:'
+                          ' sudo sysctl -w vm.unprivileged_userfaultfd=1')
                 return
             time.sleep(1)
         (run/'stop').touch()

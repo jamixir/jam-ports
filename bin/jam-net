@@ -9,6 +9,10 @@
 #                                           monitor whose first page shows this input key
 #   jam-net resources                       local RSS by process tree and disk usage, without RPC
 #   jam-net status | down
+#
+# JAM_BUILDERS=2 jam-net up    a builder for each of the two cores: programs with an odd number go to core 0, and the
+#                              others to core 1. Two programs then run at the same time
+# JAM_BUILDER_PORT=PORT        another port for the builder, when 18800 is taken
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,7 +45,7 @@ key() {
 
 # One line per work package
 stats() {
-	LC_ALL=C sed $'s/\x1b\\[[0-9;]*m//g' "$run/builder.log" | tr -d '\000-\010\013-\037\177' | awk -v only="${1:-}" '
+	LC_ALL=C sed $'s/\x1b\\[[0-9;]*m//g' "$run"/builder*.log | tr -d '\000-\010\013-\037\177' | LC_ALL=C sort -s -k1,1 | awk -v only="${1:-}" '
 		match($0, /\[ *[0-9a-f]+(\/[0-9]+ *)?\]/) { service = substr($0, RSTART + 1, RLENGTH - 2); gsub(/ |\/.*/, "", service) }
 		only != "" && service "" != only "" { next }
 		/initial program run/ { package[service] = 0 }
