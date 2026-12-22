@@ -278,9 +278,14 @@ void jam_video_open(int w, int h, int rate) {
 	frame = calloc(1, sizeof *frame + width * height);
 	if (!frame) abort();
 	forget_colors(JAM_INDEXED8);
-	// CoreVM's codec costs more gas than sending the pixels as they are
+	// CoreVM's codec costs more gas than sending the pixels as they are, and less room in the output of the package.
+	// JAM_CODEC is its quantization: 0 to 14, best picture first
+	const char *codec = getenv("JAM_CODEC");
+	int quantization = codec ? atoi(codec) : -1;
+	if (quantization > 14) abort();
 	corevm_video_mode(&(struct CoreVmVideoMode){
-		.width = width, .height = height, .refresh_rate = fps, .options = COREVM_VIDEO_MODE_RAW});
+		.width = width, .height = height, .refresh_rate = fps,
+		.options = quantization < 0 ? COREVM_VIDEO_MODE_RAW : quantization | COREVM_VIDEO_MODE_CHROMA_SUBSAMPLING});
 }
 
 void jam_video_show(const struct jam_picture *new_picture) {
