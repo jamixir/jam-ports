@@ -30,6 +30,7 @@ done
 main=$1; shift
 [ -f "$main" ] || fail "$main is not a file"
 command -v elixir >/dev/null || fail "it needs Elixir: https://elixir-lang.org/install.html"
+command -v gperf >/dev/null || fail "it needs gperf, to build AtomVM. Your system has a package with that name"
 if [ "$network" = 1 ]; then "$root/bin/jam-watch" check || fail "start the network with bin/jam-net up"; fi
 
 mkdir -p "$root/build"
