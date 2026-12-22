@@ -680,7 +680,7 @@ corevm-monitor
 |---|---|---|
 | Game Boy | 33% | 163% |
 | Tyrian, changed | 33% | 99% |
-| DOOM, changed | 31% | not known |
+| DOOM, changed | 31% | 80%, and 100% with `CODEC=4`, both seen on the network |
 | DOOM, changed, 15 pictures a second | 46% | not known |
 | DOOM, original | 9% | 65% |
 | Quake, changed | 3% | 21% |
@@ -702,7 +702,8 @@ bin/jam-net refines               # after a minute
 ```
 - `refines` estimates how much gas fits, with 0.5 s to spare: about 2.4 billion, and 1.6 to 2 with DOOM
 - Tried with 3 billion: each guarantee of DOOM was 1.4 to 2.6 s late, and DOOM got a package every two slots at best
-- The 5-billion column of slide 8.5 needs faster validators
+- The 5-billion column of slide 8.5 needs faster validators. On Linux the PVM of the nodes compiles programs, and each refine takes
+  less than 0.3 s
 - Without a network, `make run` gives the speed of the PVM in `gas … in … s on this machine`. On this machine:
   0.53 billion gas a second for DOOM, 0.70 for Game Boy
 - **Ask** why they differ. Gas estimates the cycles of a model processor that does several instructions at once. The PVM of this

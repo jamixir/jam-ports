@@ -156,7 +156,7 @@ JAMBOREE=/path/to/jamboree           # starts the nodes: https://github.com/jami
 JAM_TOOLS=/path/to/release           # the CoreVM 0.2.0 release above, unpacked
 ```
 
-The public Jamixir releases are for Linux x86-64, and this script was only tested on macOS, with a node built from source.
+The public Jamixir releases are for Linux x86-64. This script was tested on macOS and on Linux, with a node built from source.
 
 **Use it only on a network you trust.** The nodes accept requests without a password, on ports 19800 to 19805, and not only from
 this machine: anyone on the same Wi-Fi could deploy programs on them. On another network, block these ports with a firewall.
@@ -178,6 +178,34 @@ bin/jam-net down
 **It stops by itself at 4 GiB of memory, 2 GiB of disk or 15 minutes**, so that it cannot exhaust the machine. Stopping
 removes the databases of that run. Logs stay in `build/net-runs/`. [Node tests](node-tests.md) has the measurements and
 how to change these limits.
+
+If another program has port 18800, start the network with `JAM_BUILDER_PORT=18810 bin/jam-net up`, and connect *Console* to that port.
+
+**On Linux**, the builder can compile programs in place of interpreting them, but needs a right that most systems keep for root.
+Without it, `bin/jam-net` tells the builder to interpret. To give it that right until the next boot, before `bin/jam-net up`:
+
+```sh
+sudo sysctl -w vm.unprivileged_userfaultfd=1     # any program on this machine gets it, not only the builder
+```
+
+**To watch from another computer**, bring the two ports with SSH, and open `http://127.0.0.1:4173` there. The address of the
+machine does not work: the monitor needs a page from `127.0.0.1` or with HTTPS.
+
+```sh
+ssh -L 4173:127.0.0.1:4173 -L 19800:127.0.0.1:19800 USER@MACHINE
+```
+
+### Two programs at the same time
+
+This network has two cores, and each takes one package in a slot. With one builder for each core, two programs run side by side:
+
+```sh
+JAM_BUILDERS=2 JAM_NET_RAM_MIB=8192 JAM_NET_DISK_MIB=8192 bin/jam-net up
+make -C ports/gameboy deploy                     # service 1, on core 0
+make -C ports/doom PATCHED=1 CODEC=4 deploy      # service 2, on core 1
+```
+
+Services with an odd number go to core 0, and the others to core 1. In the monitor, choose both under *VMs*.
 
 ### How much gas fits on this machine
 
@@ -211,6 +239,10 @@ the program: on the same machine, 0.53 billion gas a second for DOOM and 0.70 fo
 model processor that does several instructions at once, and the PVM of this machine is an interpreter, which does them one by one.
 DOOM needs 30% more instructions of the Mac for each gas. A refine uses one core: more cores run more packages side by side, not one
 package faster. So a package of 5 billion takes 7 to 9 seconds to refine, before the builder's part.
+
+On Linux the PVM of the nodes can compile programs to native code, and there 5 billion fit. On an AMD Ryzen AI Max+ 395, with Game
+Boy and DOOM at the same time, each refine takes 0.15 to 0.3 s. The guarantee of Game Boy is ready 2 to 3.4 s into the slot, and that of
+DOOM 3 to 4.5 s: most of it is the builder, which was interpreting.
 
 ## 7. When it is too expensive
 
@@ -254,6 +286,16 @@ make -C ports/doom PATCHED=1 VIDEO=@15 run       # or deploy
 
 These are predictions for the first 24 seconds. On the network, 16 packages at 15 pictures a second and 1 billion sent about 5% less.
 
+With more gas, the output of a package is what ends: 3,072 segments of 4 KB, for pictures, sound and memory. At 5 billion, DOOM fills it
+with about 145 pictures of the 180 that 6 seconds need. `CODEC=4` compresses them, from 0, the best picture, to 14. It costs about 15
+million gas for each picture, and DOOM then sends all 180:
+
+```sh
+make -C ports/doom PATCHED=1 CODEC=4 deploy      # for packages of 5 billion. With 1 billion, it is slower
+```
+
+`jam-run` does not know the codec: `make run` with `CODEC` shows neither its gas nor its smaller output.
+
 ## 8. When it does not work
 
 1. `make profile` also says where a program crashed, with the functions that led there.
@@ -276,6 +318,7 @@ These are predictions for the first 24 seconds. On the network, 16 packages at 1
 
 `jam-run` does not contain a PVM. When it starts, it loads a library with the C interface of
 [JIP-9](https://github.com/polkadot-fellows/JIPs/pull/31). By default that is the Jamixir PVM, which setup installs.
+On Linux it needs glibc 2.33 or later, Linux 5.9 or later, and a processor with BMI1, BMI2, LZCNT, POPCNT and FSGSBASE.
 To use another one, say where it is:
 
 | Where your PVM is | JAM_PVM |
@@ -376,8 +419,9 @@ These 24-second runs are from before the last driver fixes, except those of Game
 | Tyrian | 20.0 M | 15% | 79% | yes |
 | Tyrian, `PATCHED=1 AUDIO=12000` | 6.7 M | 33% | 99% | yes |
 | DOOM | 30.9 M | 9% | 65% | yes |
-| DOOM, `PATCHED=1` | 5.1 M | 31% | not known: its title screen fills a package with pictures | yes, played live |
-| DOOM, `PATCHED=1 VIDEO=@15` | 7.3 M | 46% | not known, the same | yes |
+| DOOM, `PATCHED=1` | 5.1 M | 31% | 80%, seen on the network: pictures fill the package | yes, played live |
+| DOOM, `PATCHED=1 CODEC=4` | not known | not known | 100%, seen on the network | yes |
+| DOOM, `PATCHED=1 VIDEO=@15` | 7.3 M | 46% | not known | yes |
 | Quake | 125.1 M | 2% | 18% | no: its data is one file of 18.7 MB |
 | Quake, `PATCHED=1` | 108.5 M | 3% | 21% | no |
 

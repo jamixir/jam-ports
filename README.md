@@ -18,7 +18,7 @@ test network, with 1 billion gas in each package, games run at [2% to 33% of it]
 
 | | |
 |---|---|
-| **Your machine** | macOS on Apple silicon. Linux x86-64 is not tested, and [needs a PVM library](#run-on-your-own-pvm) to run programs |
+| **Your machine** | macOS on Apple silicon, or Linux on x86-64: tested on Ubuntu 24.04 and Arch |
 | **Languages** | C, C++, [Rust](docs/guide.md#rust), [Go](docs/guide.md#go-and-webassembly) and [Elixir](docs/guide.md#elixir), and scripts in [JavaScript](docs/guide.md#javascript) and Lua. Programs for [WebAssembly](docs/guide.md#go-and-webassembly) with WASI |
 | **Programs** | For the terminal, or with SDL2 |
 | **Not possible** | Network connections, other processes, OpenGL, more than 11.8 MB of memory in use. A C++ `throw` ends the program |
@@ -27,13 +27,15 @@ The project is young: expect changes. [Will my program work?](docs/guide.md#3-wi
 
 ## Install
 
-You need about 3 GB of disk, and:
+You need about 4 GB of disk, and:
 
-- the command-line developer tools: `xcode-select --install`
+- the tools of your system:
+  - macOS: `xcode-select --install` and `brew install cmake`
+  - Ubuntu or Debian: `sudo apt install build-essential cmake curl git patch python3 unzip xz-utils`
+  - Arch: `sudo pacman -S --needed base-devel cmake curl git python unzip xz`
 - [Rust, with rustup](https://rustup.rs), and its source: `rustup component add rust-src`
-- CMake: `brew install cmake`
-- optional: `brew install ffmpeg` to record videos, Python 3 for `--network` and some tests, [Elixir](https://elixir-lang.org/install.html)
-  for `bin/jam-elixir`, and [TinyGo](https://tinygo.org/getting-started/install) for `bin/jam-go`
+- optional: `ffmpeg` to record videos, Python 3 for `--network` and some tests, [Elixir](https://elixir-lang.org/install.html)
+  for `bin/jam-elixir` (on Linux, `gperf` too), and [TinyGo](https://tinygo.org/getting-started/install) for `bin/jam-go`
 
 ```sh
 git clone https://github.com/jamixir/jam-ports.git    # to a path without spaces
@@ -41,7 +43,8 @@ cd jam-ports
 toolchain/setup.sh
 ```
 
-Setup downloads and builds everything inside this directory, in about 12 minutes, half of them to download 1.6 GB. Nothing is installed in the system. If it stops,
+Setup downloads and builds everything inside this directory, in about 12 minutes on a Mac, half of them to download
+1.6 GB. On Linux it is 2.2 GB, and less than two minutes after the download on a fast machine. Nothing is installed in the system. If it stops,
 run it again: it goes on from where it was. Run it again after a `git pull` too.
 
 ## Run your first program
@@ -229,12 +232,16 @@ The file `build/NAME/NAME.corevm` runs on any JAM network with CoreVM:
 
 ## Run on your own PVM
 
-`jam-run` uses the PVM of a Jamixir node, which comes as a [binary library](https://github.com/jamixir/jamixir-releases/releases/tag/jamixir-pvm-0.1.0).
+`jam-run` uses the PVM of a Jamixir node, which comes as a binary library, for [macOS](https://github.com/jamixir/jamixir-releases/releases/tag/jamixir-pvm-0.1.0)
+and for [Linux](https://github.com/jamixir/jamixir-releases/releases/tag/jamixir-pvm-0.2.0). Setup installs it, and there is nothing to
+compile. The one for Linux compiles each program to native code: 20 seconds of DOOM take 0.8 s, against 27.6 s with an interpreter on
+the same machine. Both count the same gas.
+
 If your team has a PVM with the C interface of [JIP-9](https://github.com/polkadot-fellows/JIPs/pull/31), use it instead.
 There is nothing to rebuild:
 
 ```sh
-export JAM_PVM=/path/to/libmy_pvm.dylib     # or https://github.com/OWNER/REPO/releases/download/TAG/FILE
+export JAM_PVM=/path/to/libmy_pvm.dylib     # .so on Linux, or https://github.com/OWNER/REPO/releases/download/TAG/FILE
 jam-run --check-pvm                         # says if it implements JIP-9 and, if not, what is wrong
 make -C ports/zork run
 tests/run.sh                                # compares what programs print on your PVM and on your machine
