@@ -109,7 +109,7 @@ int main(void) {
 	pthread_mutex_lock(&lock);
 	int error = pthread_cond_timedwait(&changed, &lock, &limit);
 	long waited = ms_since(&start);
-	printf("waited, %s, %s\n", strerror(error), waited >= 249 && waited < 350 ? "about 250 ms" : "a wrong time");
+	printf("waited, %s, %s\n", error == ETIMEDOUT ? "timed out" : strerror(error), waited >= 249 && waited < 350 ? "about 250 ms" : "a wrong time");
 	pthread_mutex_unlock(&lock);
 
 	// Many threads that nobody joins: their stacks must be freed

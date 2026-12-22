@@ -64,7 +64,8 @@ int main(void) {
 	for (ssize_t k; (k = write(p[1], big, 1000)) > 0;) total += k;
 	printf("full: %d, after more than a page %d\n", errno == EAGAIN, total > 4096);
 	struct pollfd ends[] = {{p[0], POLLIN}, {p[1], POLLOUT}};
-	printf("poll %d: %d %d\n", poll(ends, 2, 0), ends[0].revents & POLLIN, ends[1].revents & POLLOUT);
+	n = poll(ends, 2, 0);  // apart: compilers evaluate the arguments of a call in different orders
+	printf("poll %d: %d %d\n", n, ends[0].revents & POLLIN, ends[1].revents & POLLOUT);
 	while (read(p[0], got, sizeof got) > 0) {}
 	printf("poll %d:", poll(ends, 2, 0));
 	printf(" %d %d\n", ends[0].revents & POLLIN, ends[1].revents & POLLOUT);
@@ -96,7 +97,7 @@ int main(void) {
 	for (size_t i = 0; i < sizeof big; i++) big[i] = i * 7 + i / 251;
 	pipe(p);
 	pthread_create(&thread, NULL, write_big, &p[1]);
-	for (total = 0; (n = read(p[0], got + total, 7777)) > 0;) total += n;
+	for (total = 0; (n = read(p[0], got + total, sizeof got - total < 7777 ? sizeof got - total : 7777)) > 0;) total += n;
 	pthread_join(thread, NULL);
 	printf("read %ld, the same %d\n", total, !memcmp(big, got, sizeof big));
 	close(p[0]);
@@ -112,7 +113,8 @@ int main(void) {
 	}
 	struct sockaddr_storage name;
 	socklen_t size = sizeof name;
-	printf("getsockname %d, unix %d\n", getsockname(s[0], (struct sockaddr *)&name, &size), name.ss_family == AF_UNIX);
+	n = getsockname(s[0], (struct sockaddr *)&name, &size);
+	printf("getsockname %d, unix %d\n", n, name.ss_family == AF_UNIX);
 	int type, error = 1;
 	size = sizeof type, getsockopt(s[0], SOL_SOCKET, SO_TYPE, &type, &size);
 	size = sizeof error, getsockopt(s[0], SOL_SOCKET, SO_ERROR, &error, &size);

@@ -32,6 +32,7 @@ int main(void) {
 	// A directory that is read through a copy of its number
 	int names = 0, directory = open("d", O_RDONLY | O_DIRECTORY);
 	close(openat(directory, "x", O_CREAT | O_WRONLY, 0600)), close(openat(directory, "y", O_CREAT | O_WRONLY, 0600));
+	close(directory), directory = open("d", O_RDONLY | O_DIRECTORY);  // btrfs does not list files newer than the open
 	DIR *d = fdopendir(dup(directory));
 	for (struct dirent *e; (e = readdir(d));) names += e->d_name[0] != '.';
 	closedir(d);

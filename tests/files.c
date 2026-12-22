@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+// Compilers evaluate the arguments of a call in different orders: what changes a file goes before the printf.
+
 static long size_of(const char *path) {
 	struct stat st;
 	return stat(path, &st) ? -1 : (long)st.st_size;
@@ -71,14 +73,19 @@ static void names(void) {
 
 	write_to("d/one", "1"), write_to("d/two", "22");
 	int fd = open("d/one", O_RDWR);
-	printf("unlink an open file %d, then %s, and it has %zd byte\n", unlink("d/one"), kind_of("d/one"), read(fd, buffer, 10));
+	int done = unlink("d/one");
+	printf("unlink an open file %d, then %s, and it has %zd byte\n", done, kind_of("d/one"), read(fd, buffer, 10));
 	write_to("d/one", "another"), write(fd, "more", 4), fstat(fd, &st), close(fd);
 	printf("it ended with %ld bytes, and the new one has %ld\n", (long)st.st_size, size_of("d/one"));
 	list("d");
-	printf("rename over another %d, size %ld\n", rename("d/two", "d/one"), size_of("d/one"));
-	printf("rmdir %d %s\n", rmdir("d"), strerror(errno) == strerror(ENOTEMPTY) ? "because it is not empty" : strerror(errno));
+	done = rename("d/two", "d/one");
+	printf("rename over another %d, size %ld\n", done, size_of("d/one"));
+	done = rmdir("d");
+	printf("rmdir %d %s\n", done, errno == ENOTEMPTY ? "because it is not empty" : strerror(errno));
 	printf("unlink a directory: %s, rmdir a file: %d\n", unlink("d") ? "no" : "yes", rmdir("a.txt"));
-	printf("remove %d %d, then d is %s\n", remove("d/one"), remove("d"), kind_of("d"));
+	done = remove("d/one");
+	int also = remove("d");
+	printf("remove %d %d, then d is %s\n", done, also, kind_of("d"));
 	printf("rename a.txt %d, then ", rename("a.txt", "b.txt"));
 	list(".");
 	show("b.txt"), show("a.txt");
@@ -97,11 +104,14 @@ static void positions(void) {
 	munmap((void *)map, 5003);
 	fd = open("b.txt", O_RDONLY), map = mmap(NULL, 7, PROT_READ, MAP_SHARED, fd, 0);
 	printf("mapped: %.6s\n", map);
-	printf("write to a file open for reading: %zd %s\n", write(fd, "x", 1), strerror(errno));
+	ssize_t written = write(fd, "x", 1);
+	printf("write to a file open for reading: %zd %s\n", written, strerror(errno));
 	close(fd);
 	int here = open(".", O_RDONLY | O_DIRECTORY);
 	mkdirat(here, "sub", 0755), fd = openat(here, "sub/x", O_CREAT | O_WRONLY, 0644), close(fd);
-	printf("with a directory's number: %s, unlinkat %d\n", kind_of("sub/x"), unlinkat(here, "sub/x", 0) | unlinkat(here, "sub", AT_REMOVEDIR));
+	const char *kind = kind_of("sub/x");
+	int file = unlinkat(here, "sub/x", 0), directory = unlinkat(here, "sub", AT_REMOVEDIR);
+	printf("with a directory's number: %s, unlinkat %d %d\n", kind, file, directory);
 	close(here);
 	printf("append: ");
 	fd = open("p", O_WRONLY | O_APPEND), lseek(fd, 0, SEEK_SET), write(fd, "!", 1);
@@ -113,11 +123,15 @@ int main(void) {
 	struct stat st;
 	char buffer[10000];
 	FILE *f = fopen("a.txt", "r");
-	printf("fstat %d, a %s of %ld bytes\n", fstat(fileno(f), &st), S_ISREG(st.st_mode) ? "file" : "?", (long)st.st_size);
-	printf("read %zu bytes, end of file %d\n", fread(buffer, 1, sizeof buffer, f), feof(f) != 0);
+	int done = fstat(fileno(f), &st);
+	printf("fstat %d, a %s of %ld bytes\n", done, S_ISREG(st.st_mode) ? "file" : "?", (long)st.st_size);
+	size_t size = fread(buffer, 1, sizeof buffer, f);
+	printf("read %zu bytes, end of file %d\n", size, feof(f) != 0);
 	fclose(f);
 
-	printf("mkdir %d, again %d %s\n", mkdir("save", 0755), mkdir("save", 0755), strerror(errno));
+	done = mkdir("save", 0755);
+	int again = mkdir("save", 0755);
+	printf("mkdir %d, again %d %s\n", done, again, strerror(errno));
 	printf("save is a %s, d is a %s, a.txt is a %s\n", kind_of("save"), kind_of("d"), kind_of("a.txt"));
 	f = fopen("save/new.txt", "w"), fprintf(f, "hello %d\n", 42), fclose(f);
 	f = fopen("./save/../save/new.txt", "a"), fputs("more\n", f), fclose(f);
@@ -127,14 +141,19 @@ int main(void) {
 	printf("chdir %d\n", chdir("save"));
 	show("new.txt");
 	show("../a.txt");
-	printf("chdir to nowhere: %d %s, and back: %d\n", chdir("nowhere"), strerror(errno), chdir(".."));
+	done = chdir("nowhere");
+	const char *why = strerror(errno);
+	printf("chdir to nowhere: %d %s, and back: %d\n", done, why, chdir(".."));
 
 	f = fopen("a.txt", "r+"), fseek(f, 5, SEEK_SET), fputs("B\n", f), fclose(f);
 	show("a.txt");
-	printf("rename %d, sizes %ld and %ld\n", rename("save/new.txt", "z.txt"), size_of("save/new.txt"), size_of("z.txt"));
-	printf("unlink %d, then %s\n", unlink("z.txt"), kind_of("z.txt"));
+	done = rename("save/new.txt", "z.txt");
+	printf("rename %d, sizes %ld and %ld\n", done, size_of("save/new.txt"), size_of("z.txt"));
+	done = unlink("z.txt");
+	printf("unlink %d, then %s\n", done, kind_of("z.txt"));
 	show("missing");
-	printf("exclusive: %d %s\n", open("a.txt", O_CREAT | O_EXCL | O_WRONLY, 0644), strerror(errno));
+	done = open("a.txt", O_CREAT | O_EXCL | O_WRONLY, 0644);
+	printf("exclusive: %d %s\n", done, strerror(errno));
 
 	f = fopen("big", "w+");
 	for (int i = 0; i < 20000; i++) fprintf(f, "%d,", i);
@@ -142,7 +161,8 @@ int main(void) {
 	rewind(f);
 	while (fscanf(f, "%ld,", &value) == 1) sum += value, count++;
 	printf("%ld numbers, sum %ld, %ld bytes\n", count, sum, ftell(f));
-	printf("truncate %d, %ld bytes\n", ftruncate(fileno(f), 5), size_of("big"));
+	done = ftruncate(fileno(f), 5);
+	printf("truncate %d, %ld bytes\n", done, size_of("big"));
 	fclose(f);
 	unlink("big"), rmdir("save");
 	names();
