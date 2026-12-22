@@ -38,7 +38,7 @@ quiet() {
 
 # Only the tools a guest build needs are unpacked: the full LLVM release takes 7.7 GB.
 step_llvm() {
-	if [ -x "$llvm/bin/clang" ] && [ -x "$llvm/bin/ld.lld" ] && [ -x "$llvm/bin/llvm-objcopy" ]; then return; fi
+	if [ -x "$llvm/bin/clang" ] && [ -x "$llvm/bin/ld.lld" ] && [ -x "$llvm/bin/llvm-objcopy" ]; then check_lld; return; fi
 	local platform asset sum_var sum
 	platform="$(uname -s)_$(uname -m)"
 	case "$platform" in
@@ -61,6 +61,28 @@ step_llvm() {
 	else
 		tar -xJf "$archive" -C "$llvm" --strip-components=1 "${members[@]/#/--include=}"
 	fi
+	check_lld
+}
+
+# The lld of the Linux release does not start without libxml2.so.2, and new distributions only have later versions. It
+# needs the library only to join manifests of Windows programs, so one with the same names and nothing inside will do.
+check_lld() {
+	local error name
+	if error=$("$llvm/bin/ld.lld" --version 2>&1 >/dev/null); then return; fi
+	case "$error" in *libxml2.so.2*) ;; *) echo "$error" >&2; exit 1 ;; esac
+	mkdir -p "$llvm/lib" "$root/build"
+	{
+		echo '#include <stdlib.h>'
+		for name in xmlFreeDoc xmlSetGenericErrorFunc xmlReadMemory xmlDocGetRootElement xmlNewDoc xmlDocSetRootElement \
+			xmlDocDumpFormatMemoryEnc xmlUnlinkNode xmlFreeNode xmlAddChild xmlNewProp xmlNewNs xmlStrdup xmlCopyNamespace xmlFreeNs; do
+			echo "void $name(void) { abort(); }"
+		done
+		echo 'void (*xmlFree)(void *) = free;'
+	} >"$root/build/no-libxml2.c"
+	printf '%s\n' 'LIBXML2_2.4.30 { global: *; };' 'LIBXML2_2.6.0 { global: xmlReadMemory; } LIBXML2_2.4.30;' >"$root/build/no-libxml2.map"
+	cc -shared -fPIC -w "$root/build/no-libxml2.c" -Wl,-soname,libxml2.so.2 -Wl,--version-script="$root/build/no-libxml2.map" \
+		-o "$llvm/lib/libxml2.so.2"
+	"$llvm/bin/ld.lld" --version >/dev/null
 }
 
 step_sources() {
@@ -98,19 +120,21 @@ step_tools() {
 # The PVM of a Jamixir node: a binary library with the C interface of JIP-9. With JAM_PVM, the path or address
 # of another PVM with the same interface, it is not needed.
 step_pvm() {
-	local platform name sum_var sum
+	local platform name version_var sum_var sum library=libjamixir_pvm.so
 	[ -z "${JAM_PVM:-}" ] || return 0
 	platform="$(uname -s)_$(uname -m)"
-	name="jamixir-pvm-$PVM_VERSION-$platform" sum_var="PVM_SHA256_$platform"
+	version_var="PVM_VERSION_$platform" sum_var="PVM_SHA256_$platform"
 	sum="${!sum_var:-}"
 	if [ -z "$sum" ]; then
 		echo "There is no PVM library for $platform yet. Programs will build, but to run them here set JAM_PVM to a PVM" \
 			"with the interface of JIP-9 (docs/guide.md, section 9)" >&2
 		return
 	fi
-	say "PVM $PVM_VERSION"
-	"$root/bin/jam-download" "$PVM_URL/$name.tar.gz" "$sum" "$downloads/$name.tar.gz"
-	tar -xzf "$downloads/$name.tar.gz" -C "$sysroot/pvm" --strip-components=1 "$name/libjamixir_pvm.*"
+	name="jamixir-pvm-${!version_var}-$platform"
+	say "PVM ${!version_var}"
+	"$root/bin/jam-download" "$PVM_URL/jamixir-pvm-${!version_var}/$name.tar.gz" "$sum" "$downloads/$name.tar.gz"
+	case "$platform" in Darwin_*) library=libjamixir_pvm.dylib ;; esac
+	tar -xzf "$downloads/$name.tar.gz" -C "$sysroot/pvm" --strip-components=1 "$name/$library"
 }
 
 # What a program's own build needs: make CC=jam-cc, cmake --toolchain sysroot/jam.cmake, sdl2-config...
